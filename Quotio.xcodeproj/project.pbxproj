@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		782F8F9C2EFD797D00CE18C5 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 78D386B12EFBF30500C40FB6 /* Sparkle */; };
+		78D386C02F1F000000CE18C5 /* Yams in Frameworks */ = {isa = PBXBuildFile; productRef = 78D386BF2F1F000000CE18C5 /* Yams */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -44,6 +45,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				782F8F9C2EFD797D00CE18C5 /* Sparkle in Frameworks */,
+				78D386C02F1F000000CE18C5 /* Yams in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -98,6 +100,7 @@
 			name = Quotio;
 			packageProductDependencies = (
 				78D386B12EFBF30500C40FB6 /* Sparkle */,
+				78D386BF2F1F000000CE18C5 /* Yams */,
 			);
 			productName = Quotio;
 			productReference = 78D386942EFBF30400C40FB6 /* Quotio.app */;
@@ -131,6 +134,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				78D386B02EFBF30500C40FB6 /* XCRemoteSwiftPackageReference "Sparkle" */,
+				78D386BE2F1F000000CE18C5 /* XCRemoteSwiftPackageReference "Yams" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 78D386952EFBF30400C40FB6 /* Products */;
@@ -407,6 +411,14 @@
 				minimumVersion = 2.0.0;
 			};
 		};
+		78D386BE2F1F000000CE18C5 /* XCRemoteSwiftPackageReference "Yams" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/jpsim/Yams";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 5.0.0;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -414,6 +426,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 78D386B02EFBF30500C40FB6 /* XCRemoteSwiftPackageReference "Sparkle" */;
 			productName = Sparkle;
+		};
+		78D386BF2F1F000000CE18C5 /* Yams */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 78D386BE2F1F000000CE18C5 /* XCRemoteSwiftPackageReference "Yams" */;
+			productName = Yams;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
