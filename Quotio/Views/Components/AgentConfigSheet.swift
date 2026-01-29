@@ -62,8 +62,8 @@ struct AgentConfigSheet: View {
                 previewConfig = nil
             }
         }
-        .alert("Error", isPresented: .constant(viewModel.errorMessage != nil)) {
-            Button("OK") { viewModel.errorMessage = nil }
+        .alert("Error".localized(), isPresented: .constant(viewModel.errorMessage != nil)) {
+            Button("action.ok".localized()) { viewModel.errorMessage = nil }
         } message: {
             Text(viewModel.errorMessage ?? "")
         }

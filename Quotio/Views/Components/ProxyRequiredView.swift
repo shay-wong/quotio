@@ -7,12 +7,18 @@ import SwiftUI
 
 /// A unified view component shown when proxy is required but not running
 struct ProxyRequiredView: View {
+    @Environment(QuotaViewModel.self) private var viewModel
+    
     let title: String
     let description: String
     let icon: String
     let onStartProxy: () async -> Void
     
     @State private var isStarting = false
+    
+    private var isLoading: Bool {
+        isStarting || viewModel.isAutoStartingProxy
+    }
     
     init(
         title: String? = nil,
@@ -73,7 +79,7 @@ struct ProxyRequiredView: View {
                 }
             } label: {
                 HStack(spacing: 8) {
-                    if isStarting {
+                    if isLoading {
                         SmallProgressView()
                             .tint(.white)
                     } else {
@@ -86,7 +92,7 @@ struct ProxyRequiredView: View {
             .buttonStyle(.borderedProminent)
             .tint(.blue)
             .controlSize(.large)
-            .disabled(isStarting)
+            .disabled(isLoading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(40)
