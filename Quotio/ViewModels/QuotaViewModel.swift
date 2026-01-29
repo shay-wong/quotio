@@ -54,6 +54,7 @@ final class QuotaViewModel {
     var apiKeys: [String] = []
     var isLoading = false
     var isLoadingQuotas = false
+    var isAutoStartingProxy = false
     var errorMessage: String?
     var oauthState: OAuthState?
 
@@ -229,10 +230,22 @@ final class QuotaViewModel {
     private func initializeFullMode() async {
         // Always refresh quotas directly first (works without proxy)
         await refreshQuotasUnified()
+
+        if await proxyManager.attachIfRunning() {
+            setupAPIClient()
+            startAutoRefresh()
+            restartWarmupScheduler()
+            requestTracker.start()
+            await refreshData()
+            await runWarmupCycle()
+            return
+        }
         
         let autoStartProxy = UserDefaults.standard.bool(forKey: "autoStartProxy")
         if autoStartProxy && proxyManager.isBinaryInstalled {
+            isAutoStartingProxy = true
             await startProxy()
+            isAutoStartingProxy = false
             // Note: checkForProxyUpgrade() is now called inside startProxy()
         } else {
             // If not auto-starting proxy, start quota auto-refresh
@@ -556,7 +569,7 @@ final class QuotaViewModel {
         refreshTask = Task {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: intervalNs)
-                await kiroFetcher.refreshAllTokensIfNeeded()
+                _ = await kiroFetcher.refreshAllTokensIfNeeded()
                 await refreshQuotasDirectly()
             }
         }
@@ -574,7 +587,7 @@ final class QuotaViewModel {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: intervalNs)
                 if !proxyManager.proxyStatus.running {
-                    await kiroFetcher.refreshAllTokensIfNeeded()
+                    _ = await kiroFetcher.refreshAllTokensIfNeeded()
                     await refreshQuotasUnified()
                 }
             }
