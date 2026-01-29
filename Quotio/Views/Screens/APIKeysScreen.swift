@@ -258,3 +258,9 @@ struct AddAPIKeyRow: View {
         .padding(.vertical, 4)
     }
 }
+
+#Preview {
+    APIKeysScreen()
+        .environment(QuotaViewModel())
+        .frame(width: 700, height: 600)
+}

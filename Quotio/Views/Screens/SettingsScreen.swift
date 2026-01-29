@@ -3,21 +3,26 @@
 //  Quotio
 //
 
-import SwiftUI
 import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
 
 struct SettingsScreen: View {
     @Environment(QuotaViewModel.self) private var viewModel
     private let modeManager = OperatingModeManager.shared
     private let launchManager = LaunchAtLoginManager.shared
-    
+
+    // Config Sync Settings
+    @AppStorage("configSyncMode") private var configSyncMode: String = ConfigSyncMode.askBeforeSync.rawValue
+    @AppStorage("customConfigPath") private var customConfigPath: String = ""
+
     var body: some View {
         @Bindable var lang = LanguageManager.shared
 
         Form {
             // Operating Mode
             OperatingModeSection()
-            
+
             // Remote Server Configuration - Only in Remote Proxy Mode
             if modeManager.isRemoteProxyMode {
                 RemoteServerSection()
@@ -53,36 +58,40 @@ struct SettingsScreen: View {
 
             // Appearance
             AppearanceSettingsSection()
-            
+
             // Privacy
             PrivacySettingsSection()
-            
+
             // Local Proxy Server - Only in Local Proxy Mode
             if modeManager.isLocalProxyMode {
                 LocalProxyServerSection()
                 UnifiedProxySettingsSection()
             }
-            
+
             // Notifications
             NotificationSettingsSection()
-            
+
             // Quota Display
             QuotaDisplaySettingsSection()
-            
+
             // Usage Display
             UsageDisplaySettingsSection()
-            
+
             // Refresh Cadence
             RefreshCadenceSettingsSection()
-            
+
             // Menu Bar
             MenuBarSettingsSection()
-            
+
             // Paths - Only in Local Proxy Mode
             if modeManager.isLocalProxyMode {
+                ConfigSyncSettingsSection()
                 LocalPathsSection()
             }
         }
+        .simultaneousGesture(TapGesture().onEnded {
+            NSApp.keyWindow?.makeFirstResponder(nil)
+        })
         .formStyle(.grouped)
         .navigationTitle("nav.settings".localized())
     }
@@ -96,7 +105,7 @@ struct OperatingModeSection: View {
     @State private var showModeChangeConfirmation = false
     @State private var pendingMode: OperatingMode?
     @State private var showRemoteConfigSheet = false
-    
+
     var body: some View {
         Section {
             // Mode selection cards
@@ -141,7 +150,7 @@ struct OperatingModeSection: View {
             .environment(viewModel)
         }
     }
-    
+
     @ViewBuilder
     private var footerText: some View {
         switch modeManager.currentMode {
@@ -155,16 +164,16 @@ struct OperatingModeSection: View {
             EmptyView()
         }
     }
-    
+
     private func handleModeSelection(_ mode: OperatingMode) {
         guard mode != modeManager.currentMode else { return }
-        
+
         // If switching to remote and no config exists, show config sheet
         if mode == .remoteProxy && modeManager.remoteConfig == nil {
             showRemoteConfigSheet = true
             return
         }
-        
+
         // Confirm when switching FROM local proxy mode (stops the local proxy)
         if modeManager.currentMode == .localProxy && (mode == .monitor || mode == .remoteProxy) {
             pendingMode = mode
@@ -174,12 +183,12 @@ struct OperatingModeSection: View {
             switchToMode(mode)
         }
     }
-    
+
     private func switchToMode(_ mode: OperatingMode) {
         modeManager.switchMode(to: mode) {
             viewModel.stopProxy()
         }
-        
+
         // Re-initialize based on new mode
         Task {
             await viewModel.initialize()
@@ -193,14 +202,14 @@ struct RemoteServerSection: View {
     @Environment(QuotaViewModel.self) private var viewModel
     @State private var showRemoteConfigSheet = false
     @State private var isReconnecting = false
-    
+
     private var modeManager: OperatingModeManager { OperatingModeManager.shared }
-    
+
     var body: some View {
         Section {
             // Remote configuration row
             remoteConfigRow
-            
+
             // Connection status
             connectionStatusRow
         } header: {
@@ -221,9 +230,9 @@ struct RemoteServerSection: View {
             .environment(viewModel)
         }
     }
-    
+
     // MARK: - Remote Config Row
-    
+
     private var remoteConfigRow: some View {
         HStack {
             if let config = modeManager.remoteConfig {
@@ -240,9 +249,9 @@ struct RemoteServerSection: View {
                 Text("settings.remoteServer.notConfigured".localized())
                     .foregroundStyle(.secondary)
             }
-            
+
             Spacer()
-            
+
             Button("settings.remoteServer.configure".localized()) {
                 showRemoteConfigSheet = true
             }
@@ -250,20 +259,20 @@ struct RemoteServerSection: View {
             .controlSize(.small)
         }
     }
-    
+
     // MARK: - Connection Status Row
-    
+
     private var connectionStatusRow: some View {
         HStack(spacing: 8) {
             Circle()
                 .fill(statusColor)
                 .frame(width: 8, height: 8)
-            
+
             Text(statusText)
                 .font(.subheadline)
-            
+
             Spacer()
-            
+
             if shouldShowReconnectButton {
                 Button {
                     reconnect()
@@ -281,7 +290,7 @@ struct RemoteServerSection: View {
             }
         }
     }
-    
+
     private var shouldShowReconnectButton: Bool {
         switch modeManager.connectionStatus {
         case .disconnected, .error:
@@ -290,7 +299,7 @@ struct RemoteServerSection: View {
             return false
         }
     }
-    
+
     private var statusColor: Color {
         switch modeManager.connectionStatus {
         case .connected: return .green
@@ -299,29 +308,29 @@ struct RemoteServerSection: View {
         case .error: return .red
         }
     }
-    
+
     private var statusText: String {
         switch modeManager.connectionStatus {
         case .connected: return "status.connected".localized()
         case .connecting: return "status.connecting".localized()
         case .disconnected: return "status.disconnected".localized()
-        case .error(let message): return message
+        case let .error(message): return message
         }
     }
-    
+
     // MARK: - Actions
-    
+
     private func saveRemoteConfig(_ config: RemoteConnectionConfig, managementKey: String) {
         modeManager.switchToRemote(config: config, managementKey: managementKey)
-        
+
         Task {
             await viewModel.initialize()
         }
     }
-    
+
     private func reconnect() {
         isReconnecting = true
-        
+
         Task {
             await viewModel.reconnectRemote()
             isReconnecting = false
@@ -330,17 +339,18 @@ struct RemoteServerSection: View {
 }
 
 // MARK: - Unified Proxy Settings Section
+
 // Works for both Local Proxy and Remote Proxy modes
 // Uses ManagementAPIClient for hot-reload settings
 
 struct UnifiedProxySettingsSection: View {
     @Environment(QuotaViewModel.self) private var viewModel
     @State private var modeManager = OperatingModeManager.shared
-    
+
     @State private var isLoading = true
     @State private var loadError: String?
-    @State private var isLoadingConfig = false  // Prevents onChange from firing during load
-    
+    @State private var isLoadingConfig = false // Prevents onChange from firing during load
+
     @State private var proxyURL = ""
     @State private var routingStrategy = "round-robin"
     @State private var switchProject = true
@@ -350,9 +360,12 @@ struct UnifiedProxySettingsSection: View {
     @State private var loggingToFile = true
     @State private var requestLog = false
     @State private var debugMode = false
-    
+
+    @State private var showProxyURLSaved = false
+    @FocusState private var isProxyURLFocused: Bool
+
     @State private var proxyURLValidation: ProxyURLValidationResult = .empty
-    
+
     /// Check if API is available (proxy running for local, or connected for remote)
     private var isAPIAvailable: Bool {
         if modeManager.isLocalProxyMode {
@@ -366,14 +379,14 @@ struct UnifiedProxySettingsSection: View {
             return false
         }
     }
-    
+
     /// Header title based on mode
     private var sectionTitle: String {
-        modeManager.isLocalProxyMode 
+        modeManager.isLocalProxyMode
             ? "settings.proxySettings".localized()
             : "settings.remoteProxySettings".localized()
     }
-    
+
     var body: some View {
         if !isAPIAvailable {
             // Show placeholder when API is not available
@@ -381,9 +394,9 @@ struct UnifiedProxySettingsSection: View {
                 HStack {
                     Image(systemName: "network.slash")
                         .foregroundStyle(.secondary)
-                    Text(modeManager.isLocalProxyMode 
-                         ? "settings.proxy.startToConfigureAdvanced".localized()
-                         : "settings.remote.noConnection".localized())
+                    Text(modeManager.isLocalProxyMode
+                        ? "settings.proxy.startToConfigureAdvanced".localized()
+                        : "settings.remote.noConnection".localized())
                         .foregroundStyle(.secondary)
                 }
             } header: {
@@ -430,7 +443,7 @@ struct UnifiedProxySettingsSection: View {
             loggingSection
         }
     }
-    
+
     private var upstreamProxySection: some View {
         Section {
             VStack(alignment: .leading, spacing: 6) {
@@ -438,14 +451,25 @@ struct UnifiedProxySettingsSection: View {
                     TextField("", text: $proxyURL)
                         .textFieldStyle(.roundedBorder)
                         .frame(width: 220)
+                        .focused($isProxyURLFocused)
                         .onChange(of: proxyURL) { _, newValue in
                             proxyURLValidation = ProxyURLValidator.validate(newValue)
                         }
                         .onSubmit {
-                            Task { await saveProxyURL() }
+                            Task { await saveProxyURL(showSuccess: true) }
                         }
                 }
-                
+
+                if showProxyURLSaved {
+                    HStack(spacing: 6) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(.green)
+                        Text("status.saved".localized())
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
                 if proxyURLValidation != .valid && proxyURLValidation != .empty {
                     HStack(spacing: 6) {
                         Image(systemName: "exclamationmark.triangle.fill")
@@ -463,8 +487,13 @@ struct UnifiedProxySettingsSection: View {
         } header: {
             Label("settings.upstreamProxy.title".localized(), systemImage: "network")
         }
+        .onChange(of: isProxyURLFocused) { _, newValue in
+            if !newValue {
+                Task { await saveProxyURL(showSuccess: true) }
+            }
+        }
     }
-    
+
     private var routingStrategySection: some View {
         Section {
             Picker("settings.routingStrategy".localized(), selection: $routingStrategy) {
@@ -480,12 +509,12 @@ struct UnifiedProxySettingsSection: View {
             Label("settings.routingStrategy".localized(), systemImage: "arrow.triangle.branch")
         } footer: {
             Text(routingStrategy == "round-robin"
-                 ? "settings.roundRobinDesc".localized()
-                 : "settings.fillFirstDesc".localized())
-            .font(.caption)
+                ? "settings.roundRobinDesc".localized()
+                : "settings.fillFirstDesc".localized())
+                .font(.caption)
         }
     }
-    
+
     private var quotaExceededSection: some View {
         Section {
             Toggle("settings.autoSwitchAccount".localized(), isOn: $switchProject)
@@ -505,16 +534,16 @@ struct UnifiedProxySettingsSection: View {
                 .font(.caption)
         }
     }
-    
+
     private var retryConfigurationSection: some View {
         Section {
-            Stepper("settings.maxRetries".localized() + ": \(requestRetry)", value: $requestRetry, in: 0...10)
+            Stepper("settings.maxRetries".localized() + ": \(requestRetry)", value: $requestRetry, in: 0 ... 10)
                 .onChange(of: requestRetry) { _, newValue in
                     guard !isLoadingConfig else { return }
                     Task { await saveRequestRetry(newValue) }
                 }
-            
-            Stepper("settings.maxRetryInterval".localized() + ": \(maxRetryInterval)s", value: $maxRetryInterval, in: 5...300, step: 5)
+
+            Stepper("settings.maxRetryInterval".localized() + ": \(maxRetryInterval)s", value: $maxRetryInterval, in: 5 ... 300, step: 5)
                 .onChange(of: maxRetryInterval) { _, newValue in
                     guard !isLoadingConfig else { return }
                     Task { await saveMaxRetryInterval(newValue) }
@@ -526,7 +555,7 @@ struct UnifiedProxySettingsSection: View {
                 .font(.caption)
         }
     }
-    
+
     private var loggingSection: some View {
         Section {
             Toggle("settings.loggingToFile".localized(), isOn: $loggingToFile)
@@ -534,13 +563,13 @@ struct UnifiedProxySettingsSection: View {
                     guard !isLoadingConfig else { return }
                     Task { await saveLoggingToFile(newValue) }
                 }
-            
+
             Toggle("settings.requestLog".localized(), isOn: $requestLog)
                 .onChange(of: requestLog) { _, newValue in
                     guard !isLoadingConfig else { return }
                     Task { await saveRequestLog(newValue) }
                 }
-            
+
             Toggle("settings.debugMode".localized(), isOn: $debugMode)
                 .onChange(of: debugMode) { _, newValue in
                     guard !isLoadingConfig else { return }
@@ -553,12 +582,12 @@ struct UnifiedProxySettingsSection: View {
                 .font(.caption)
         }
     }
-    
+
     private func loadConfig() async {
         isLoading = true
         isLoadingConfig = true
         loadError = nil
-        
+
         guard let apiClient = viewModel.apiClient else {
             loadError = modeManager.isLocalProxyMode
                 ? "settings.proxy.startToConfigureAdvanced".localized()
@@ -567,13 +596,13 @@ struct UnifiedProxySettingsSection: View {
             isLoadingConfig = false
             return
         }
-        
+
         do {
             async let configTask = apiClient.fetchConfig()
             async let routingTask = apiClient.getRoutingStrategy()
-            
+
             let (config, fetchedStrategy) = try await (configTask, routingTask)
-            
+
             proxyURL = config.proxyURL ?? ""
             routingStrategy = fetchedStrategy
             requestRetry = config.requestRetry ?? 3
@@ -585,7 +614,7 @@ struct UnifiedProxySettingsSection: View {
             switchPreviewModel = config.quotaExceeded?.switchPreviewModel ?? true
             proxyURLValidation = ProxyURLValidator.validate(proxyURL)
             isLoading = false
-            
+
             try? await Task.sleep(for: .milliseconds(100))
             isLoadingConfig = false
         } catch {
@@ -594,20 +623,36 @@ struct UnifiedProxySettingsSection: View {
             isLoadingConfig = false
         }
     }
-    
-    private func saveProxyURL() async {
+
+    private func saveProxyURL(showSuccess: Bool) async {
         guard let apiClient = viewModel.apiClient else { return }
         do {
+            var didSave = false
             if proxyURL.isEmpty {
                 try await apiClient.deleteProxyURL()
+                didSave = true
             } else if proxyURLValidation == .valid {
                 try await apiClient.setProxyURL(ProxyURLValidator.sanitize(proxyURL))
+                didSave = true
+            }
+            if showSuccess, didSave {
+                await MainActor.run {
+                    withAnimation(.easeInOut(duration: 0.15)) {
+                        showProxyURLSaved = true
+                    }
+                }
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(2))
+                    withAnimation(.easeInOut(duration: 0.15)) {
+                        showProxyURLSaved = false
+                    }
+                }
             }
         } catch {
             NSLog("[RemoteSettings] Failed to save proxy URL: \(error)")
         }
     }
-    
+
     private func saveRoutingStrategy(_ strategy: String) async {
         guard let apiClient = viewModel.apiClient else { return }
         do {
@@ -616,7 +661,7 @@ struct UnifiedProxySettingsSection: View {
             NSLog("[RemoteSettings] Failed to save routing strategy: \(error)")
         }
     }
-    
+
     private func saveSwitchProject(_ enabled: Bool) async {
         guard let apiClient = viewModel.apiClient else { return }
         do {
@@ -625,7 +670,7 @@ struct UnifiedProxySettingsSection: View {
             NSLog("[RemoteSettings] Failed to save switch project: \(error)")
         }
     }
-    
+
     private func saveSwitchPreviewModel(_ enabled: Bool) async {
         guard let apiClient = viewModel.apiClient else { return }
         do {
@@ -634,7 +679,7 @@ struct UnifiedProxySettingsSection: View {
             NSLog("[RemoteSettings] Failed to save switch preview model: \(error)")
         }
     }
-    
+
     private func saveRequestRetry(_ count: Int) async {
         guard let apiClient = viewModel.apiClient else { return }
         do {
@@ -643,7 +688,7 @@ struct UnifiedProxySettingsSection: View {
             NSLog("[RemoteSettings] Failed to save request retry: \(error)")
         }
     }
-    
+
     private func saveMaxRetryInterval(_ seconds: Int) async {
         guard let apiClient = viewModel.apiClient else { return }
         do {
@@ -652,7 +697,7 @@ struct UnifiedProxySettingsSection: View {
             NSLog("[RemoteSettings] Failed to save max retry interval: \(error)")
         }
     }
-    
+
     private func saveLoggingToFile(_ enabled: Bool) async {
         guard let apiClient = viewModel.apiClient else { return }
         do {
@@ -661,7 +706,7 @@ struct UnifiedProxySettingsSection: View {
             NSLog("[RemoteSettings] Failed to save logging to file: \(error)")
         }
     }
-    
+
     private func saveRequestLog(_ enabled: Bool) async {
         guard let apiClient = viewModel.apiClient else { return }
         do {
@@ -670,7 +715,7 @@ struct UnifiedProxySettingsSection: View {
             NSLog("[RemoteSettings] Failed to save request log: \(error)")
         }
     }
-    
+
     private func saveDebugMode(_ enabled: Bool) async {
         guard let apiClient = viewModel.apiClient else { return }
         do {
@@ -689,7 +734,7 @@ struct LocalProxyServerSection: View {
     @AppStorage("autoStartTunnel") private var autoStartTunnel = false
     @AppStorage("allowNetworkAccess") private var allowNetworkAccess = false
     @State private var portText: String = ""
-    
+
     var body: some View {
         Section {
             HStack {
@@ -704,7 +749,7 @@ struct LocalProxyServerSection: View {
                         }
                     }
             }
-            
+
             LabeledContent("settings.status".localized()) {
                 HStack(spacing: 6) {
                     Circle()
@@ -713,25 +758,24 @@ struct LocalProxyServerSection: View {
                     Text(viewModel.proxyManager.proxyStatus.running ? "status.running".localized() : "status.stopped".localized())
                 }
             }
-            
+
             LabeledContent("settings.endpoint".localized()) {
                 Text(viewModel.proxyManager.proxyStatus.endpoint)
                     .font(.system(.body, design: .monospaced))
                     .textSelection(.enabled)
             }
-            
+
             ManagementKeyRow()
-            
+
             Toggle("settings.autoStartProxy".localized(), isOn: $autoStartProxy)
-            
+
             Toggle("settings.autoStartTunnel".localized(), isOn: $autoStartTunnel)
                 .disabled(!viewModel.tunnelManager.installation.isInstalled)
-                
+
             NetworkAccessSection(allowNetworkAccess: $allowNetworkAccess)
                 .onChange(of: allowNetworkAccess) { _, newValue in
                     viewModel.proxyManager.allowNetworkAccess = newValue
                 }
-                
 
         } header: {
             Label("settings.proxyServer".localized(), systemImage: "server.rack")
@@ -747,17 +791,17 @@ struct LocalProxyServerSection: View {
 
 struct NetworkAccessSection: View {
     @Binding var allowNetworkAccess: Bool
-    
+
     var body: some View {
         Section {
             Toggle("settings.allowNetworkAccess".localized(), isOn: $allowNetworkAccess)
-            
+
             LabeledContent("settings.bindAddress".localized()) {
                 Text(allowNetworkAccess ? "0.0.0.0 (All Interfaces)" : "127.0.0.1 (Localhost)")
                     .font(.system(.body, design: .monospaced))
                     .foregroundStyle(allowNetworkAccess ? .orange : .secondary)
             }
-            
+
             if allowNetworkAccess {
                 HStack(spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill")
@@ -781,17 +825,17 @@ struct NetworkAccessSection: View {
 
 struct LocalPathsSection: View {
     @Environment(QuotaViewModel.self) private var viewModel
-    
+
     var body: some View {
         Section {
             LabeledContent("settings.binary".localized()) {
                 PathLabel(path: viewModel.proxyManager.effectiveBinaryPath)
             }
-            
+
             LabeledContent("settings.config".localized()) {
                 PathLabel(path: viewModel.proxyManager.configPath)
             }
-            
+
             LabeledContent("settings.authDir".localized()) {
                 PathLabel(path: viewModel.proxyManager.authDir)
             }
@@ -801,11 +845,201 @@ struct LocalPathsSection: View {
     }
 }
 
+// MARK: - Config Sync Settings Section
+
+struct ConfigSyncSettingsSection: View {
+    @Environment(QuotaViewModel.self) private var viewModel
+    @AppStorage("configSyncMode") private var configSyncMode: String = ConfigSyncMode.askBeforeSync.rawValue
+    @AppStorage("customConfigPath") private var customConfigPath: String = ""
+    @AppStorage("forceModelPrefix") private var forceModelPrefix = false
+    @State private var configDifference: CustomProviderService.ConfigDifference?
+    @State private var didConfirmSyncAction = false
+    @State private var showConfigError = false
+    @State private var configErrorMessage = ""
+    @State private var showRestartPrompt = false
+    @State private var previousConfigPath = ""
+    @FocusState private var isPathFocused: Bool
+
+    private let customProviderService = CustomProviderService.shared
+
+    var body: some View {
+        Section {
+            // Custom Config Path
+            HStack(alignment: .center, spacing: 8) {
+                Text("settings.configSync.customPath".localized())
+                    .font(.body)
+                
+                TextField(
+                    "",
+                    text: $customConfigPath,
+                    prompt: Text("settings.configSync.placeholder".localized())
+                )
+                .multilineTextAlignment(.leading)
+                .textFieldStyle(.roundedBorder)
+                .frame(maxWidth: .infinity)
+                .focused($isPathFocused)
+                .onSubmit {
+                    triggerConfigComparison()
+                }
+
+                Button("settings.configSync.browse".localized()) {
+                    selectConfigFile()
+                }
+
+                if !customConfigPath.isEmpty {
+                    Button("settings.configSync.useDefault".localized()) {
+                        customConfigPath = ""
+                        triggerConfigComparison()
+                    }
+                }
+            }
+
+            // Sync Mode Picker
+            Picker("settings.configSync.syncMode".localized(), selection: $configSyncMode) {
+                ForEach(ConfigSyncMode.allCases) { mode in
+                    Text(mode.localizedDisplayName).tag(mode.rawValue)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Toggle("settings.forceModelPrefix.title".localized(), isOn: $forceModelPrefix)
+                    .onChange(of: forceModelPrefix) { _, newValue in
+                        viewModel.proxyManager.updateConfigForceModelPrefix(newValue)
+                    }
+
+                Text("settings.forceModelPrefix.help".localized())
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        } header: {
+            Label("settings.configSync.title".localized(), systemImage: "arrow.triangle.2.circlepath")
+        }
+        .onAppear {
+            previousConfigPath = customConfigPath
+        }
+        .alert("settings.configSync.restartRequired.title".localized(), isPresented: $showRestartPrompt) {
+            if viewModel.proxyManager.proxyStatus.running {
+                Button("settings.configSync.restartRequired.restart".localized()) {
+                    Task {
+                        await viewModel.toggleProxy() // Stop
+                        try? await Task.sleep(for: .seconds(1))
+                        await viewModel.toggleProxy() // Start
+                    }
+                }
+                Button("settings.configSync.restartRequired.later".localized(), role: .cancel) { }
+            } else {
+                Button("settings.configSync.restartRequired.later".localized(), role: .cancel) { }
+            }
+        } message: {
+            if viewModel.proxyManager.proxyStatus.running {
+                Text("settings.configSync.restartRequired.messageRunning".localized())
+            } else {
+                Text("settings.configSync.restartRequired.messageNotRunning".localized())
+            }
+        }
+        .alert("error.title".localized(), isPresented: $showConfigError) {
+            Button("action.ok".localized(), role: .cancel) { }
+        } message: {
+            Text(configErrorMessage)
+        }
+        .sheet(item: $configDifference, onDismiss: {
+            if !didConfirmSyncAction {
+                customConfigPath = ""
+            }
+            didConfirmSyncAction = false
+        }) { difference in
+            ConfigSyncSheet(
+                difference: difference,
+                onSyncFromConfig: {
+                    Task {
+                        let configPath = customConfigPath.isEmpty ? CLIProxyManager.shared.configPath : customConfigPath
+                        try? await customProviderService.syncFromConfig(path: configPath)
+                        didConfirmSyncAction = true
+                        configDifference = nil
+
+                        if viewModel.proxyManager.proxyStatus.running {
+                            showRestartPrompt = true
+                        } else {
+                            showRestartPrompt = true
+                        }
+                        previousConfigPath = customConfigPath
+                    }
+                },
+                onSyncFromCache: {
+                    Task {
+                        let configPath = customConfigPath.isEmpty ? CLIProxyManager.shared.configPath : customConfigPath
+                        if viewModel.proxyManager.proxyStatus.running, let apiClient = viewModel.apiClient {
+                            try? await customProviderService.syncToConfig(apiClient: apiClient)
+                        } else {
+                            try? customProviderService.syncToConfigFile(configPath: configPath)
+                        }
+                        didConfirmSyncAction = true
+                        configDifference = nil
+                        showRestartPrompt = true
+                        previousConfigPath = customConfigPath
+                    }
+                }
+            )
+        }
+        .onChange(of: isPathFocused) { _, newValue in
+            if !newValue {
+                triggerConfigComparison()
+            }
+        }
+    }
+
+    private func selectConfigFile() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.yaml]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+
+        if panel.runModal() == .OK, let url = panel.url {
+            customConfigPath = url.path
+            triggerConfigComparison()
+        }
+    }
+
+    private func triggerConfigComparison() {
+        Task {
+            let configPath = customConfigPath.isEmpty ? CLIProxyManager.shared.configPath : customConfigPath
+
+            do {
+                let difference = try await customProviderService.compareWithConfig(path: configPath)
+
+                if !difference.hasDifferences {
+                    if customConfigPath != previousConfigPath {
+                        await MainActor.run {
+                            showRestartPrompt = true
+                            previousConfigPath = customConfigPath
+                        }
+                    }
+                    return
+                }
+
+                await MainActor.run {
+                    configDifference = difference
+                }
+            } catch {
+                await MainActor.run {
+                    configErrorMessage = error.localizedDescription
+                    showConfigError = true
+                    // Only clear if it's a custom path that failed
+                    if !customConfigPath.isEmpty {
+                        customConfigPath = ""
+                    }
+                }
+            }
+        }
+    }
+}
+
 // MARK: - Path Label
 
 struct PathLabel: View {
     let path: String
-    
+
     var body: some View {
         HStack {
             Text(path)
@@ -813,7 +1047,7 @@ struct PathLabel: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .textSelection(.enabled)
-            
+
             Button {
                 let pasteboard = NSPasteboard.general
                 pasteboard.clearContents()
@@ -829,54 +1063,59 @@ struct PathLabel: View {
 
 struct NotificationSettingsSection: View {
     private let notificationManager = NotificationManager.shared
-    
+    @State private var quotaAlertThresholdSelection = 20
+
     var body: some View {
         @Bindable var manager = notificationManager
-        
+
         Section {
             Toggle("settings.notifications.enabled".localized(), isOn: Binding(
                 get: { manager.notificationsEnabled },
                 set: { manager.notificationsEnabled = $0 }
             ))
-            
+
             if manager.notificationsEnabled {
                 Toggle("settings.notifications.quotaLow".localized(), isOn: Binding(
                     get: { manager.notifyOnQuotaLow },
                     set: { manager.notifyOnQuotaLow = $0 }
                 ))
-                
+
                 Toggle("settings.notifications.cooling".localized(), isOn: Binding(
                     get: { manager.notifyOnCooling },
                     set: { manager.notifyOnCooling = $0 }
                 ))
-                
+
                 Toggle("settings.notifications.proxyCrash".localized(), isOn: Binding(
                     get: { manager.notifyOnProxyCrash },
                     set: { manager.notifyOnProxyCrash = $0 }
                 ))
-                
+
                 Toggle("settings.notifications.upgradeAvailable".localized(), isOn: Binding(
                     get: { manager.notifyOnUpgradeAvailable },
                     set: { manager.notifyOnUpgradeAvailable = $0 }
                 ))
-                
-                HStack {
-                    Text("settings.notifications.threshold".localized())
-                    Spacer()
-                    Picker("", selection: Binding(
-                        get: { Int(manager.quotaAlertThreshold) },
-                        set: { manager.quotaAlertThreshold = Double($0) }
-                    )) {
+
+                LabeledContent("settings.notifications.threshold".localized()) {
+                    Picker("", selection: $quotaAlertThresholdSelection) {
                         Text("10%").tag(10)
                         Text("20%").tag(20)
                         Text("30%").tag(30)
                         Text("50%").tag(50)
                     }
                     .pickerStyle(.menu)
-                    .frame(width: 80)
+                    .labelsHidden()
+                    .frame(minWidth: 60, maxWidth: 150, alignment: .trailing)
+                }
+                .onAppear {
+                    let allowed = [10, 20, 30, 50]
+                    let current = Int(manager.quotaAlertThreshold)
+                    quotaAlertThresholdSelection = allowed.contains(current) ? current : 20
+                }
+                .onChange(of: quotaAlertThresholdSelection) { _, newValue in
+                    manager.quotaAlertThreshold = Double(newValue)
                 }
             }
-            
+
             if !manager.isAuthorized {
                 HStack {
                     Image(systemName: "exclamationmark.triangle.fill")
@@ -899,21 +1138,21 @@ struct NotificationSettingsSection: View {
 
 struct QuotaDisplaySettingsSection: View {
     @State private var settings = MenuBarSettingsManager.shared
-    
+
     private var displayModeBinding: Binding<QuotaDisplayMode> {
         Binding(
             get: { settings.quotaDisplayMode },
             set: { settings.quotaDisplayMode = $0 }
         )
     }
-    
+
     private var displayStyleBinding: Binding<QuotaDisplayStyle> {
         Binding(
             get: { settings.quotaDisplayStyle },
             set: { settings.quotaDisplayStyle = $0 }
         )
     }
-    
+
     var body: some View {
         Section {
             Picker("settings.quota.displayMode".localized(), selection: displayModeBinding) {
@@ -921,7 +1160,7 @@ struct QuotaDisplaySettingsSection: View {
                 Text("settings.quota.displayMode.remaining".localized()).tag(QuotaDisplayMode.remaining)
             }
             .pickerStyle(.segmented)
-            
+
             Picker("settings.quota.displayStyle".localized(), selection: displayStyleBinding) {
                 ForEach(QuotaDisplayStyle.allCases) { style in
                     Text(style.localizationKey.localized()).tag(style)
@@ -942,14 +1181,14 @@ struct QuotaDisplaySettingsSection: View {
 struct RefreshCadenceSettingsSection: View {
     @Environment(QuotaViewModel.self) private var viewModel
     @State private var refreshSettings = RefreshSettingsManager.shared
-    
+
     private var cadenceBinding: Binding<RefreshCadence> {
         Binding(
             get: { refreshSettings.refreshCadence },
             set: { refreshSettings.refreshCadence = $0 }
         )
     }
-    
+
     var body: some View {
         Section {
             Picker("settings.refresh.cadence".localized(), selection: cadenceBinding) {
@@ -957,7 +1196,7 @@ struct RefreshCadenceSettingsSection: View {
                     Text(cadence.localizationKey.localized()).tag(cadence)
                 }
             }
-            
+
             if refreshSettings.refreshCadence == .manual {
                 Button {
                     Task {
@@ -980,37 +1219,37 @@ struct RefreshCadenceSettingsSection: View {
 
 struct UpdateSettingsSection: View {
     @AppStorage("autoCheckUpdates") private var autoCheckUpdates = true
-    
+
     #if canImport(Sparkle)
-    private let updaterService = UpdaterService.shared
+        private let updaterService = UpdaterService.shared
     #endif
-    
+
     var body: some View {
         Section {
             #if canImport(Sparkle)
-            Toggle("settings.autoCheckUpdates".localized(), isOn: $autoCheckUpdates)
-                .onChange(of: autoCheckUpdates) { _, newValue in
-                    updaterService.automaticallyChecksForUpdates = newValue
+                Toggle("settings.autoCheckUpdates".localized(), isOn: $autoCheckUpdates)
+                    .onChange(of: autoCheckUpdates) { _, newValue in
+                        updaterService.automaticallyChecksForUpdates = newValue
+                    }
+
+                HStack {
+                    Text("settings.lastChecked".localized())
+                    Spacer()
+                    if let date = updaterService.lastUpdateCheckDate {
+                        Text(date, style: .relative)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("settings.never".localized())
+                            .foregroundStyle(.secondary)
+                    }
                 }
-            
-            HStack {
-                Text("settings.lastChecked".localized())
-                Spacer()
-                if let date = updaterService.lastUpdateCheckDate {
-                    Text(date, style: .relative)
-                        .foregroundStyle(.secondary)
-                } else {
-                    Text("settings.never".localized())
-                        .foregroundStyle(.secondary)
+
+                Button("settings.checkNow".localized()) {
+                    updaterService.checkForUpdates()
                 }
-            }
-            
-            Button("settings.checkNow".localized()) {
-                updaterService.checkForUpdates()
-            }
-            .disabled(!updaterService.canCheckForUpdates)
+                .disabled(!updaterService.canCheckForUpdates)
             #else
-            Text("settings.version".localized() + ": " + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"))
+                Text("settings.version".localized() + ": " + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"))
             #endif
         } header: {
             Label("settings.updates".localized(), systemImage: "arrow.down.circle")
@@ -1034,7 +1273,6 @@ struct ProxyUpdateSettingsSection: View {
     private var atomFeedService: AtomFeedUpdateService {
         AtomFeedUpdateService.shared
     }
-    
     var body: some View {
         Section {
             // Current version
@@ -1047,7 +1285,7 @@ struct ProxyUpdateSettingsSection: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            
+
             // Upgrade status
             if proxyManager.upgradeAvailable, let upgrade = proxyManager.availableUpgrade {
                 HStack {
@@ -1058,21 +1296,21 @@ struct ProxyUpdateSettingsSection: View {
                             Image(systemName: "arrow.up.circle.fill")
                                 .foregroundStyle(.green)
                         }
-                        
+
                         Text("v\(upgrade.version)")
                             .font(.system(.caption, design: .monospaced))
                             .foregroundStyle(.secondary)
                     }
-                    
+
                     Spacer()
-                    
+
                     Button {
                         performUpgrade(to: upgrade)
                     } label: {
                         ZStack {
                             Text("action.update".localized())
                                 .opacity(isUpgrading ? 0 : 1)
-                            
+
                             if isUpgrading {
                                 SmallProgressView()
                             }
@@ -1089,16 +1327,16 @@ struct ProxyUpdateSettingsSection: View {
                         Image(systemName: "checkmark.circle.fill")
                             .foregroundStyle(.green)
                     }
-                    
+
                     Spacer()
-                    
+
                     Button {
                         checkForUpdate()
                     } label: {
                         ZStack {
                             Text("settings.proxyUpdate.checkNow".localized())
                                 .opacity(isCheckingForUpdate ? 0 : 1)
-                            
+
                             if isCheckingForUpdate {
                                 SmallProgressView()
                             }
@@ -1120,7 +1358,7 @@ struct ProxyUpdateSettingsSection: View {
                     }
                 }
             }
-            
+
             // Error message
             if let error = upgradeError {
                 HStack {
@@ -1131,7 +1369,7 @@ struct ProxyUpdateSettingsSection: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            
+
             // Proxy must be running hint (only shown when upgrade available but proxy not running)
             if proxyManager.upgradeAvailable && !proxyManager.proxyStatus.running {
                 HStack {
@@ -1142,7 +1380,7 @@ struct ProxyUpdateSettingsSection: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            
+
             // Advanced button
             Button {
                 showAdvancedSheet = true
@@ -1167,7 +1405,7 @@ struct ProxyUpdateSettingsSection: View {
                 .environment(viewModel)
         }
     }
-    
+
     private func checkForUpdate() {
         isCheckingForUpdate = true
         upgradeError = nil
@@ -1181,11 +1419,11 @@ struct ProxyUpdateSettingsSection: View {
             await proxyManager.checkForUpgrade()
         }
     }
-    
+
     private func performUpgrade(to version: ProxyVersionInfo) {
         isUpgrading = true
         upgradeError = nil
-        
+
         Task { @MainActor in
             do {
                 try await proxyManager.performManagedUpgrade(to: version)
@@ -1203,23 +1441,23 @@ struct ProxyUpdateSettingsSection: View {
 struct ProxyVersionManagerSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(QuotaViewModel.self) private var viewModel
-    
+
     @State private var availableReleases: [GitHubRelease] = []
     @State private var installedVersions: [InstalledProxyVersion] = []
     @State private var isLoading = false
     @State private var loadError: String?
     @State private var installingVersion: String?
     @State private var installError: String?
-    
+
     // State for deletion warning
     @State private var showDeleteWarning = false
     @State private var pendingInstallRelease: GitHubRelease?
     @State private var versionsToDelete: [String] = []
-    
+
     private var proxyManager: CLIProxyManager {
         viewModel.proxyManager
     }
-    
+
     var body: some View {
         VStack(spacing: 0) {
             // Header
@@ -1232,9 +1470,9 @@ struct ProxyVersionManagerSheet: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                
+
                 Spacer()
-                
+
                 Button {
                     dismiss()
                 } label: {
@@ -1245,9 +1483,9 @@ struct ProxyVersionManagerSheet: View {
                 .buttonStyle(.plain)
             }
             .padding()
-            
+
             Divider()
-            
+
             // Content
             if isLoading {
                 VStack(spacing: 12) {
@@ -1279,7 +1517,7 @@ struct ProxyVersionManagerSheet: View {
                         // Installed Versions Section
                         if !installedVersions.isEmpty {
                             sectionHeader("settings.proxyUpdate.advanced.installedVersions".localized())
-                            
+
                             ForEach(installedVersions) { installed in
                                 InstalledVersionRow(
                                     version: installed,
@@ -1289,10 +1527,10 @@ struct ProxyVersionManagerSheet: View {
                                 Divider().padding(.leading, 16)
                             }
                         }
-                        
+
                         // Available Versions Section
                         sectionHeader("settings.proxyUpdate.advanced.availableVersions".localized())
-                        
+
                         if availableReleases.isEmpty {
                             HStack {
                                 Text("settings.proxyUpdate.advanced.noReleases".localized())
@@ -1316,7 +1554,7 @@ struct ProxyVersionManagerSheet: View {
                     .padding(.bottom)
                 }
             }
-            
+
             // Error footer
             if let error = installError {
                 Divider()
@@ -1359,7 +1597,7 @@ struct ProxyVersionManagerSheet: View {
             Text(String(format: "settings.proxyUpdate.deleteWarning.message".localized(), AppConstants.maxInstalledVersions, versionsToDelete.joined(separator: ", ")))
         }
     }
-    
+
     @ViewBuilder
     private func sectionHeader(_ title: String) -> some View {
         HStack {
@@ -1374,19 +1612,19 @@ struct ProxyVersionManagerSheet: View {
         .padding(.vertical, 8)
         .background(Color(nsColor: .windowBackgroundColor).opacity(0.5))
     }
-    
+
     private func isVersionInstalled(_ version: String) -> Bool {
         installedVersions.contains { $0.version == version }
     }
-    
+
     private func refreshInstalledVersions() {
         installedVersions = proxyManager.installedVersions
     }
-    
+
     private func loadReleases() async {
         isLoading = true
         loadError = nil
-        
+
         do {
             availableReleases = try await proxyManager.fetchAvailableReleases(limit: 15)
             refreshInstalledVersions()
@@ -1396,13 +1634,13 @@ struct ProxyVersionManagerSheet: View {
             isLoading = false
         }
     }
-    
+
     private func installVersion(_ release: GitHubRelease) {
         guard proxyManager.versionInfo(from: release) != nil else {
             installError = "No compatible binary found for this release"
             return
         }
-        
+
         // Check if installing will delete old versions
         let toDelete = proxyManager.storageManager.versionsToBeDeleted(keepLast: AppConstants.maxInstalledVersions)
         if !toDelete.isEmpty {
@@ -1411,19 +1649,19 @@ struct ProxyVersionManagerSheet: View {
             showDeleteWarning = true
             return
         }
-        
+
         performInstall(release)
     }
-    
+
     private func performInstall(_ release: GitHubRelease) {
         guard let versionInfo = proxyManager.versionInfo(from: release) else {
             installError = "No compatible binary found for this release"
             return
         }
-        
+
         installingVersion = release.versionString
         installError = nil
-        
+
         Task { @MainActor in
             do {
                 try await proxyManager.performManagedUpgrade(to: versionInfo)
@@ -1435,7 +1673,7 @@ struct ProxyVersionManagerSheet: View {
             }
         }
     }
-    
+
     private func activateVersion(_ version: String) {
         Task { @MainActor in
             do {
@@ -1453,7 +1691,7 @@ struct ProxyVersionManagerSheet: View {
             }
         }
     }
-    
+
     private func deleteVersion(_ version: String) {
         do {
             try proxyManager.storageManager.deleteVersion(version)
@@ -1470,7 +1708,7 @@ private struct InstalledVersionRow: View {
     let version: InstalledProxyVersion
     let onActivate: () -> Void
     let onDelete: () -> Void
-    
+
     var body: some View {
         HStack(spacing: 12) {
             // Version info
@@ -1479,7 +1717,7 @@ private struct InstalledVersionRow: View {
                     Text("v\(version.version)")
                         .font(.system(.body, design: .monospaced))
                         .fontWeight(.medium)
-                    
+
                     if version.isCurrent {
                         Text("settings.proxyUpdate.advanced.current".localized())
                             .font(.caption2)
@@ -1491,14 +1729,14 @@ private struct InstalledVersionRow: View {
                             .clipShape(Capsule())
                     }
                 }
-                
+
                 Text(version.installedAt, style: .relative)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            
+
             Spacer()
-            
+
             // Actions
             if !version.isCurrent {
                 Button("settings.proxyUpdate.advanced.activate".localized()) {
@@ -1506,7 +1744,7 @@ private struct InstalledVersionRow: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                
+
                 Button {
                     onDelete()
                 } label: {
@@ -1529,27 +1767,27 @@ private struct AvailableVersionRow: View {
     let isInstalled: Bool
     let isInstalling: Bool
     let onInstall: () -> Void
-    
+
     // Cached DateFormatters to avoid repeated allocations (performance fix)
     private static let isoFormatterWithFractional: ISO8601DateFormatter = {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return formatter
     }()
-    
+
     private static let isoFormatterStandard: ISO8601DateFormatter = {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime]
         return formatter
     }()
-    
+
     private static let displayFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateStyle = .medium
         formatter.timeStyle = .none
         return formatter
     }()
-    
+
     var body: some View {
         HStack(spacing: 12) {
             // Version info
@@ -1558,7 +1796,7 @@ private struct AvailableVersionRow: View {
                     Text("v\(release.versionString)")
                         .font(.system(.body, design: .monospaced))
                         .fontWeight(.medium)
-                    
+
                     if release.prerelease {
                         Text("settings.proxyUpdate.advanced.prerelease".localized())
                             .font(.caption2)
@@ -1569,7 +1807,7 @@ private struct AvailableVersionRow: View {
                             .background(Color.orange.opacity(0.15))
                             .clipShape(Capsule())
                     }
-                    
+
                     if isInstalled {
                         Text("settings.proxyUpdate.advanced.installed".localized())
                             .font(.caption2)
@@ -1581,16 +1819,16 @@ private struct AvailableVersionRow: View {
                             .clipShape(Capsule())
                     }
                 }
-                
+
                 if let publishedAt = release.publishedAt {
                     Text(formatDate(publishedAt))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
             }
-            
+
             Spacer()
-            
+
             // Install button
             if !isInstalled {
                 Button {
@@ -1610,18 +1848,18 @@ private struct AvailableVersionRow: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
     }
-    
+
     private func formatDate(_ isoString: String) -> String {
         // Try with fractional seconds first
         if let date = Self.isoFormatterWithFractional.date(from: isoString) {
             return Self.displayFormatter.string(from: date)
         }
-        
+
         // Try without fractional seconds
         if let date = Self.isoFormatterStandard.date(from: isoString) {
             return Self.displayFormatter.string(from: date)
         }
-        
+
         return isoString
     }
 }
@@ -1634,7 +1872,7 @@ struct MenuBarSettingsSection: View {
     @AppStorage("showInDock") private var showInDock = true
     @State private var showTruncationAlert = false
     @State private var pendingMaxItems: Int?
-    
+
     private var showMenuBarIconBinding: Binding<Bool> {
         Binding(
             get: { settings.showMenuBarIcon },
@@ -1670,21 +1908,21 @@ struct MenuBarSettingsSection: View {
             }
         )
     }
-    
+
     private var showQuotaBinding: Binding<Bool> {
         Binding(
             get: { settings.showQuotaInMenuBar },
             set: { settings.showQuotaInMenuBar = $0 }
         )
     }
-    
+
     private var colorModeBinding: Binding<MenuBarColorMode> {
         Binding(
             get: { settings.colorMode },
             set: { settings.colorMode = $0 }
         )
     }
-    
+
     private var maxItemsBinding: Binding<Int> {
         Binding(
             get: { settings.menuBarMaxItems },
@@ -1702,16 +1940,16 @@ struct MenuBarSettingsSection: View {
             }
         )
     }
-    
+
     var body: some View {
         Section {
             Toggle("settings.showInDock".localized(), isOn: showInDockBinding)
-            
+
             Toggle("settings.menubar.showIcon".localized(), isOn: showMenuBarIconBinding)
-            
+
             if settings.showMenuBarIcon {
                 Toggle("settings.menubar.showQuota".localized(), isOn: showQuotaBinding)
-                
+
                 if settings.showQuotaInMenuBar {
                     HStack {
                         Text("settings.menubar.maxItems".localized())
@@ -1722,12 +1960,12 @@ struct MenuBarSettingsSection: View {
                         Stepper(
                             "",
                             value: maxItemsBinding,
-                            in: MenuBarSettingsManager.minMenuBarItems...MenuBarSettingsManager.maxMenuBarItems,
+                            in: MenuBarSettingsManager.minMenuBarItems ... MenuBarSettingsManager.maxMenuBarItems,
                             step: 1
                         )
                         .labelsHidden()
                     }
-                    
+
                     Picker("settings.menubar.colorMode".localized(), selection: colorModeBinding) {
                         Text("settings.menubar.colored".localized()).tag(MenuBarColorMode.colored)
                         Text("settings.menubar.monochrome".localized()).tag(MenuBarColorMode.monochrome)
@@ -1771,14 +2009,14 @@ struct MenuBarSettingsSection: View {
 
 struct AppearanceSettingsSection: View {
     @State private var appearanceManager = AppearanceManager.shared
-    
+
     private var appearanceModeBinding: Binding<AppearanceMode> {
         Binding(
             get: { appearanceManager.appearanceMode },
             set: { appearanceManager.appearanceMode = $0 }
         )
     }
-    
+
     var body: some View {
         Section {
             Picker("settings.appearance.mode".localized(), selection: appearanceModeBinding) {
@@ -1800,14 +2038,14 @@ struct AppearanceSettingsSection: View {
 
 struct PrivacySettingsSection: View {
     @State private var settings = MenuBarSettingsManager.shared
-    
+
     private var hideSensitiveBinding: Binding<Bool> {
         Binding(
             get: { settings.hideSensitiveInfo },
             set: { settings.hideSensitiveInfo = $0 }
         )
     }
-    
+
     var body: some View {
         Section {
             Toggle("settings.privacy.hideSensitive".localized(), isOn: hideSensitiveBinding)
@@ -1822,19 +2060,19 @@ struct PrivacySettingsSection: View {
 
 struct GeneralSettingsTab: View {
     @AppStorage("autoStartProxy") private var autoStartProxy = false
-    
+
     var body: some View {
         @Bindable var lang = LanguageManager.shared
-        
+
         Form {
             Section {
                 LaunchAtLoginToggle()
-                
+
                 Toggle("settings.autoStartProxy".localized(), isOn: $autoStartProxy)
             } header: {
                 Label("settings.startup".localized(), systemImage: "power")
             }
-            
+
             Section {
                 Picker(selection: Binding(
                     get: { lang.currentLanguage },
@@ -1865,18 +2103,18 @@ struct AboutTab: View {
             Image(systemName: "gauge.with.dots.needle.67percent")
                 .font(.system(size: 48))
                 .foregroundStyle(.blue)
-            
+
             Text("Quotio")
                 .font(.title)
                 .fontWeight(.bold)
-            
+
             Text("CLIProxyAPI GUI Wrapper")
                 .foregroundStyle(.secondary)
-            
+
             Text("Version 1.0")
                 .font(.caption)
                 .foregroundStyle(.tertiary)
-            
+
             Link("GitHub: CLIProxyAPI", destination: URL(string: "https://github.com/router-for-me/CLIProxyAPI")!)
                 .buttonStyle(.bordered)
         }
@@ -1890,35 +2128,35 @@ struct AboutScreen: View {
     @State private var showCopiedToast = false
     @State private var isHoveringVersion = false
     @State private var updaterService = UpdaterService.shared
-    
+
     private var appVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
     }
-    
+
     private var buildNumber: String {
         Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
     }
-    
+
     var body: some View {
         ScrollView {
             VStack(spacing: 32) {
                 // Hero Section
                 heroSection
-                
+
                 // Description
                 descriptionSection
-                
+
                 // Updates Grid
                 updatesSection
-                
+
                 Divider()
                     .frame(maxWidth: 500)
-                
+
                 // Links Grid
                 linksSection
-                
+
                 Spacer(minLength: 40)
-                
+
                 // Footer
                 footerSection
             }
@@ -1934,14 +2172,14 @@ struct AboutScreen: View {
         }
         .onAppear {
             #if canImport(Sparkle)
-            updaterService.initializeIfNeeded()
+                updaterService.initializeIfNeeded()
             #endif
         }
         .navigationTitle("nav.about".localized())
     }
-    
+
     // MARK: - Hero Section
-    
+
     private var heroSection: some View {
         VStack(spacing: 20) {
             // App Icon with gradient glow
@@ -1953,7 +2191,7 @@ struct AboutScreen: View {
                             colors: [
                                 Color.blue.opacity(0.2),
                                 Color.purple.opacity(0.1),
-                                Color.clear
+                                Color.clear,
                             ],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
@@ -1961,7 +2199,7 @@ struct AboutScreen: View {
                     )
                     .frame(width: 160, height: 160)
                     .blur(radius: 40)
-                
+
                 // App Icon - uses observable currentAppIcon from UpdaterService
                 if let appIcon = UpdaterService.shared.currentAppIcon {
                     Image(nsImage: appIcon)
@@ -1971,18 +2209,18 @@ struct AboutScreen: View {
                         .shadow(color: .black.opacity(0.15), radius: 20, x: 0, y: 8)
                 }
             }
-            
+
             // App Name & Tagline
             VStack(spacing: 8) {
                 Text("Quotio")
                     .font(.largeTitle)
                     .fontWeight(.bold)
-                
+
                 Text("about.tagline".localized())
                     .font(.title3)
                     .foregroundStyle(.secondary)
             }
-            
+
             // Version Badges
             HStack(spacing: 12) {
                 VersionBadge(
@@ -1993,7 +2231,7 @@ struct AboutScreen: View {
                 .onHover { hovering in
                     isHoveringVersion = hovering
                 }
-                
+
                 VersionBadge(
                     label: "Build",
                     value: buildNumber,
@@ -2003,9 +2241,9 @@ struct AboutScreen: View {
         }
         .padding(.top, 20)
     }
-    
+
     // MARK: - Description Section
-    
+
     private var descriptionSection: some View {
         Text("about.description".localized())
             .font(.body)
@@ -2013,29 +2251,29 @@ struct AboutScreen: View {
             .foregroundStyle(.secondary)
             .frame(maxWidth: 500)
     }
-    
+
     // MARK: - Updates Section
-    
+
     private var updatesSection: some View {
         VStack(spacing: 12) {
             AboutUpdateCard()
-            
+
             if OperatingModeManager.shared.isLocalProxyMode {
                 AboutProxyUpdateCard()
             }
         }
         .frame(maxWidth: 500)
     }
-    
+
     // MARK: - Links Section
-    
+
     private var linksSection: some View {
         VStack(spacing: 16) {
             Text("Links")
                 .font(.headline)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            
+
             LazyVGrid(
                 columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)],
                 spacing: 12
@@ -2046,14 +2284,14 @@ struct AboutScreen: View {
                     color: .blue,
                     url: URL(string: "https://github.com/nguyenphutrong/quotio")!
                 )
-                
+
                 LinkCard(
                     title: "GitHub: CLIProxyAPI",
                     icon: "link",
                     color: .purple,
                     url: URL(string: "https://github.com/router-for-me/CLIProxyAPI")!
                 )
-                
+
                 LinkCard(
                     title: "about.support".localized(),
                     icon: "heart.fill",
@@ -2064,9 +2302,9 @@ struct AboutScreen: View {
         }
         .frame(maxWidth: 500)
     }
-    
+
     // MARK: - Footer Section
-    
+
     private var footerSection: some View {
         VStack(spacing: 8) {
             Text("about.madeWith".localized())
@@ -2075,13 +2313,13 @@ struct AboutScreen: View {
         }
         .padding(.bottom, 16)
     }
-    
+
     // MARK: - Version Copy Toast
-    
+
     private var versionCopyToast: some View {
         VStack {
             Spacer()
-            
+
             HStack(spacing: 8) {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundStyle(.green)
@@ -2103,44 +2341,44 @@ struct AboutScreen: View {
 
 struct AboutUpdateSection: View {
     @AppStorage("autoCheckUpdates") private var autoCheckUpdates = true
-    
+
     #if canImport(Sparkle)
-    private let updaterService = UpdaterService.shared
+        private let updaterService = UpdaterService.shared
     #endif
-    
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Label("settings.updates".localized(), systemImage: "arrow.down.circle")
                 .font(.headline)
-            
+
             #if canImport(Sparkle)
-            HStack {
-                Toggle("settings.autoCheckUpdates".localized(), isOn: $autoCheckUpdates)
-                    .onChange(of: autoCheckUpdates) { _, newValue in
-                        updaterService.automaticallyChecksForUpdates = newValue
-                    }
-            }
-            
-            HStack {
-                Text("settings.lastChecked".localized())
-                Spacer()
-                if let date = updaterService.lastUpdateCheckDate {
-                    Text(date, style: .relative)
-                        .foregroundStyle(.secondary)
-                } else {
-                    Text("settings.never".localized())
-                        .foregroundStyle(.secondary)
+                HStack {
+                    Toggle("settings.autoCheckUpdates".localized(), isOn: $autoCheckUpdates)
+                        .onChange(of: autoCheckUpdates) { _, newValue in
+                            updaterService.automaticallyChecksForUpdates = newValue
+                        }
                 }
-            }
-            .font(.subheadline)
-            
-            Button("settings.checkNow".localized()) {
-                updaterService.checkForUpdates()
-            }
-            .buttonStyle(.bordered)
-            .disabled(!updaterService.canCheckForUpdates)
+
+                HStack {
+                    Text("settings.lastChecked".localized())
+                    Spacer()
+                    if let date = updaterService.lastUpdateCheckDate {
+                        Text(date, style: .relative)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("settings.never".localized())
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .font(.subheadline)
+
+                Button("settings.checkNow".localized()) {
+                    updaterService.checkForUpdates()
+                }
+                .buttonStyle(.bordered)
+                .disabled(!updaterService.canCheckForUpdates)
             #else
-            Text("settings.version".localized() + ": " + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"))
+                Text("settings.version".localized() + ": " + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"))
             #endif
         }
         .padding()
@@ -2149,7 +2387,7 @@ struct AboutUpdateSection: View {
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .onAppear {
             #if canImport(Sparkle)
-            updaterService.initializeIfNeeded()
+                updaterService.initializeIfNeeded()
             #endif
         }
     }
@@ -2171,12 +2409,11 @@ struct AboutProxyUpdateSection: View {
     private var atomFeedService: AtomFeedUpdateService {
         AtomFeedUpdateService.shared
     }
-    
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Label("settings.proxyUpdate".localized(), systemImage: "shippingbox.and.arrow.backward")
                 .font(.headline)
-            
+
             // Current version
             HStack {
                 Text("settings.proxyUpdate.currentVersion".localized())
@@ -2190,7 +2427,7 @@ struct AboutProxyUpdateSection: View {
                 }
             }
             .font(.subheadline)
-            
+
             // Upgrade status
             if proxyManager.upgradeAvailable, let upgrade = proxyManager.availableUpgrade {
                 HStack {
@@ -2201,21 +2438,21 @@ struct AboutProxyUpdateSection: View {
                             Image(systemName: "arrow.up.circle.fill")
                                 .foregroundStyle(.green)
                         }
-                        
+
                         Text("v\(upgrade.version)")
                             .font(.system(.caption, design: .monospaced))
                             .foregroundStyle(.secondary)
                     }
-                    
+
                     Spacer()
-                    
+
                     Button {
                         performUpgrade(to: upgrade)
                     } label: {
                         ZStack {
                             Text("action.update".localized())
                                 .opacity(isUpgrading ? 0 : 1)
-                            
+
                             if isUpgrading {
                                 SmallProgressView()
                             }
@@ -2232,16 +2469,16 @@ struct AboutProxyUpdateSection: View {
                         Image(systemName: "checkmark.circle.fill")
                             .foregroundStyle(.green)
                     }
-                    
+
                     Spacer()
-                    
+
                     Button {
                         checkForUpdate()
                     } label: {
                         ZStack {
                             Text("settings.proxyUpdate.checkNow".localized())
                                 .opacity(isCheckingForUpdate ? 0 : 1)
-                            
+
                             if isCheckingForUpdate {
                                 SmallProgressView()
                             }
@@ -2264,7 +2501,7 @@ struct AboutProxyUpdateSection: View {
                     }
                 }
             }
-            
+
             // Error message
             if let error = upgradeError {
                 HStack {
@@ -2275,7 +2512,7 @@ struct AboutProxyUpdateSection: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            
+
             // Proxy must be running hint
             if !proxyManager.proxyStatus.running {
                 HStack {
@@ -2286,7 +2523,7 @@ struct AboutProxyUpdateSection: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            
+
             // Advanced button
             Button {
                 showAdvancedSheet = true
@@ -2310,7 +2547,7 @@ struct AboutProxyUpdateSection: View {
                 .environment(viewModel)
         }
     }
-    
+
     private func checkForUpdate() {
         isCheckingForUpdate = true
         upgradeError = nil
@@ -2324,11 +2561,11 @@ struct AboutProxyUpdateSection: View {
             await proxyManager.checkForUpgrade()
         }
     }
-    
+
     private func performUpgrade(to version: ProxyVersionInfo) {
         isUpgrading = true
         upgradeError = nil
-        
+
         Task { @MainActor in
             do {
                 try await proxyManager.performManagedUpgrade(to: version)
@@ -2347,9 +2584,9 @@ struct VersionBadge: View {
     let label: String
     let value: String
     let icon: String
-    
+
     @State private var isHovered = false
-    
+
     var body: some View {
         Button {
             let pasteboard = NSPasteboard.general
@@ -2357,15 +2594,15 @@ struct VersionBadge: View {
             pasteboard.setString(value, forType: .string)
         } label: {
             HStack(spacing: 6) {
-                    Image(systemName: icon)
-                        .font(.caption)
-                        .foregroundStyle(isHovered ? .blue : .secondary)
-                
+                Image(systemName: icon)
+                    .font(.caption)
+                    .foregroundStyle(isHovered ? .blue : .secondary)
+
                 Text(label)
                     .font(.caption)
                     .fontWeight(.medium)
                     .foregroundStyle(isHovered ? .blue : .secondary)
-                
+
                 Text(value)
                     .font(.caption)
                     .fontWeight(.semibold)
@@ -2398,11 +2635,11 @@ struct VersionBadge: View {
 struct AboutUpdateCard: View {
     @AppStorage("autoCheckUpdates") private var autoCheckUpdates = true
     @State private var isHovered = false
-    
+
     #if canImport(Sparkle)
-    private let updaterService = UpdaterService.shared
+        private let updaterService = UpdaterService.shared
     #endif
-    
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -2413,56 +2650,56 @@ struct AboutUpdateCard: View {
                     .font(.headline)
                 Spacer()
             }
-            
+
             #if canImport(Sparkle)
-            HStack {
-                Text("settings.autoCheckUpdates".localized())
-                    .font(.subheadline)
-                Spacer()
-                Toggle("", isOn: $autoCheckUpdates)
+                HStack {
+                    Text("settings.autoCheckUpdates".localized())
+                        .font(.subheadline)
+                    Spacer()
+                    Toggle("", isOn: $autoCheckUpdates)
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                        .onChange(of: autoCheckUpdates) { _, newValue in
+                            updaterService.automaticallyChecksForUpdates = newValue
+                        }
+                }
+
+                HStack {
+                    Text("settings.updateChannel.receiveBeta".localized())
+                        .font(.subheadline)
+                    Spacer()
+                    Toggle("", isOn: Binding(
+                        get: { updaterService.updateChannel == .beta },
+                        set: { newValue in
+                            updaterService.updateChannel = newValue ? .beta : .stable
+                        }
+                    ))
                     .toggleStyle(.switch)
                     .controlSize(.small)
-                    .onChange(of: autoCheckUpdates) { _, newValue in
-                        updaterService.automaticallyChecksForUpdates = newValue
+                }
+
+                HStack {
+                    Text("settings.lastChecked".localized())
+                    Spacer()
+                    if let date = updaterService.lastUpdateCheckDate {
+                        Text(date, style: .relative)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("settings.never".localized())
+                            .foregroundStyle(.secondary)
                     }
-            }
-            
-            HStack {
-                Text("settings.updateChannel.receiveBeta".localized())
-                    .font(.subheadline)
-                Spacer()
-                Toggle("", isOn: Binding(
-                    get: { updaterService.updateChannel == .beta },
-                    set: { newValue in
-                        updaterService.updateChannel = newValue ? .beta : .stable
+
+                    Button("settings.checkNow".localized()) {
+                        updaterService.checkForUpdates()
                     }
-                ))
-                    .toggleStyle(.switch)
+                    .buttonStyle(.bordered)
                     .controlSize(.small)
-            }
-            
-            HStack {
-                Text("settings.lastChecked".localized())
-                Spacer()
-                if let date = updaterService.lastUpdateCheckDate {
-                    Text(date, style: .relative)
-                        .foregroundStyle(.secondary)
-                } else {
-                    Text("settings.never".localized())
-                        .foregroundStyle(.secondary)
                 }
-                
-                Button("settings.checkNow".localized()) {
-                    updaterService.checkForUpdates()
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            #else
-            Text("settings.version".localized() + ": " + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"))
                 .font(.caption)
+                .foregroundStyle(.secondary)
+            #else
+                Text("settings.version".localized() + ": " + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"))
+                    .font(.caption)
             #endif
         }
         .padding(16)
@@ -2501,7 +2738,6 @@ struct AboutProxyUpdateCard: View {
     private var atomFeedService: AtomFeedUpdateService {
         AtomFeedUpdateService.shared
     }
-    
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -2512,7 +2748,7 @@ struct AboutProxyUpdateCard: View {
                     .font(.headline)
                 Spacer()
             }
-            
+
             // Current version row
             HStack {
                 Text("settings.proxyUpdate.currentVersion".localized())
@@ -2528,7 +2764,7 @@ struct AboutProxyUpdateCard: View {
             }
             .font(.subheadline)
             .foregroundStyle(.secondary)
-            
+
             // Upgrade status with action buttons
             if proxyManager.upgradeAvailable, let upgrade = proxyManager.availableUpgrade {
                 HStack {
@@ -2539,16 +2775,16 @@ struct AboutProxyUpdateCard: View {
                             .foregroundStyle(.green)
                     }
                     .font(.caption)
-                    
+
                     Spacer()
-                    
+
                     Button {
                         performUpgrade(to: upgrade)
                     } label: {
                         ZStack {
                             Text("action.update".localized())
                                 .opacity(isUpgrading ? 0 : 1)
-                            
+
                             if isUpgrading {
                                 SmallProgressView()
                             }
@@ -2567,16 +2803,16 @@ struct AboutProxyUpdateCard: View {
                             .foregroundStyle(.green)
                     }
                     .font(.caption)
-                    
+
                     Spacer()
-                    
+
                     Button {
                         checkForUpdate()
                     } label: {
                         ZStack {
                             Text("settings.proxyUpdate.checkNow".localized())
                                 .opacity(isCheckingForUpdate ? 0 : 1)
-                            
+
                             if isCheckingForUpdate {
                                 SmallProgressView()
                             }
@@ -2600,7 +2836,7 @@ struct AboutProxyUpdateCard: View {
                     }
                 }
             }
-            
+
             // Error message
             if let error = upgradeError {
                 HStack {
@@ -2611,7 +2847,7 @@ struct AboutProxyUpdateCard: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            
+
             // Proxy must be running hint (only for Update action, not Check)
             if proxyManager.upgradeAvailable && !proxyManager.proxyStatus.running {
                 HStack {
@@ -2622,10 +2858,10 @@ struct AboutProxyUpdateCard: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            
+
             HStack {
                 Spacer()
-                
+
                 Button {
                     showAdvancedSheet = true
                 } label: {
@@ -2660,7 +2896,7 @@ struct AboutProxyUpdateCard: View {
                 .environment(viewModel)
         }
     }
-    
+
     private func checkForUpdate() {
         isCheckingForUpdate = true
         upgradeError = nil
@@ -2674,11 +2910,11 @@ struct AboutProxyUpdateCard: View {
             await proxyManager.checkForUpgrade()
         }
     }
-    
+
     private func performUpgrade(to version: ProxyVersionInfo) {
         isUpgrading = true
         upgradeError = nil
-        
+
         Task { @MainActor in
             do {
                 try await proxyManager.performManagedUpgrade(to: version)
@@ -2699,9 +2935,9 @@ struct LinkCard: View {
     let color: Color
     let url: URL?
     let action: (() -> Void)?
-    
+
     @State private var isHovered = false
-    
+
     init(
         title: String,
         icon: String,
@@ -2715,7 +2951,7 @@ struct LinkCard: View {
         self.url = url
         self.action = action
     }
-    
+
     var body: some View {
         Button {
             if let url = url {
@@ -2730,20 +2966,20 @@ struct LinkCard: View {
                     Circle()
                         .fill(color.opacity(isHovered ? 0.15 : 0.08))
                         .frame(width: 40, height: 40)
-                    
+
                     Image(systemName: icon)
                         .font(.title3)
                         .foregroundStyle(isHovered ? color : .secondary)
                 }
-                
+
                 // Title
                 Text(title)
                     .font(.subheadline)
                     .fontWeight(.medium)
                     .foregroundStyle(isHovered ? color : .primary)
-                
+
                 Spacer()
-                
+
                 // Arrow icon (for links)
                 if url != nil {
                     Image(systemName: "arrow.up.right")
@@ -2786,7 +3022,7 @@ struct ManagementKeyRow: View {
     @State private var regenerateError: String?
     @State private var showRegenerateConfirmation = false
     @State private var showCopyConfirmation = false
-    
+
     private var displayKey: String {
         if settings.hideSensitiveInfo {
             let key = viewModel.proxyManager.managementKey
@@ -2794,7 +3030,7 @@ struct ManagementKeyRow: View {
         }
         return viewModel.proxyManager.managementKey
     }
-    
+
     var body: some View {
         LabeledContent("settings.managementKey".localized()) {
             HStack(spacing: 8) {
@@ -2803,7 +3039,7 @@ struct ManagementKeyRow: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .textSelection(.enabled)
-                
+
                 Button {
                     let pasteboard = NSPasteboard.general
                     pasteboard.clearContents()
@@ -2822,7 +3058,7 @@ struct ManagementKeyRow: View {
                 }
                 .buttonStyle(.borderless)
                 .help("action.copy".localized())
-                
+
                 Button {
                     showRegenerateConfirmation = true
                 } label: {
@@ -2863,7 +3099,7 @@ struct ManagementKeyRow: View {
             get: { regenerateError != nil },
             set: { if !$0 { regenerateError = nil } }
         )) {
-            Button("OK".localized()) { regenerateError = nil }
+            Button("action.ok".localized()) { regenerateError = nil }
         } message: {
             Text(regenerateError ?? "")
         }
@@ -2879,7 +3115,7 @@ struct LaunchAtLoginToggle: View {
     @State private var showError = false
     @State private var errorMessage = ""
     @State private var showLocationWarning = false
-    
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Toggle("settings.launchAtLogin".localized(), isOn: Binding(
@@ -2887,7 +3123,7 @@ struct LaunchAtLoginToggle: View {
                 set: { newValue in
                     do {
                         try launchManager.setEnabled(newValue)
-                        
+
                         // Show warning if app is not in /Applications when enabling
                         if newValue && !launchManager.isInValidLocation {
                             showLocationWarning = true
@@ -2900,7 +3136,7 @@ struct LaunchAtLoginToggle: View {
                     }
                 }
             ))
-            
+
             // Show location warning inline
             if showLocationWarning {
                 HStack(spacing: 4) {
@@ -2919,7 +3155,7 @@ struct LaunchAtLoginToggle: View {
             launchManager.refreshStatus()
         }
         .alert("launchAtLogin.error.title".localized(), isPresented: $showError) {
-            Button("OK".localized()) { showError = false }
+            Button("action.ok".localized()) { showError = false }
             Button("launchAtLogin.openSystemSettings".localized()) {
                 launchManager.openSystemSettings()
                 showError = false
@@ -2934,28 +3170,28 @@ struct LaunchAtLoginToggle: View {
 
 struct UsageDisplaySettingsSection: View {
     @State private var settings = MenuBarSettingsManager.shared
-    
+
     private var totalUsageModeBinding: Binding<TotalUsageMode> {
         Binding(
             get: { settings.totalUsageMode },
             set: { settings.totalUsageMode = $0 }
         )
     }
-    
+
     private var modelAggregationModeBinding: Binding<ModelAggregationMode> {
         Binding(
             get: { settings.modelAggregationMode },
             set: { settings.modelAggregationMode = $0 }
         )
     }
-    
+
     var body: some View {
         Section {
             VStack(alignment: .leading, spacing: 8) {
                 Text("settings.usageDisplay.totalMode.title".localized())
                     .font(.subheadline)
                     .fontWeight(.medium)
-                
+
                 Picker("", selection: totalUsageModeBinding) {
                     ForEach(TotalUsageMode.allCases) { mode in
                         Text(mode.localizationKey.localized()).tag(mode)
@@ -2963,18 +3199,18 @@ struct UsageDisplaySettingsSection: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                
+
                 Text("settings.usageDisplay.totalMode.description".localized())
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
             .padding(.vertical, 4)
-            
+
             VStack(alignment: .leading, spacing: 8) {
                 Text("settings.usageDisplay.modelAggregation.title".localized())
                     .font(.subheadline)
                     .fontWeight(.medium)
-                
+
                 Picker("", selection: modelAggregationModeBinding) {
                     ForEach(ModelAggregationMode.allCases) { mode in
                         Text(mode.localizationKey.localized()).tag(mode)
@@ -2982,7 +3218,7 @@ struct UsageDisplaySettingsSection: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                
+
                 Text("settings.usageDisplay.modelAggregation.description".localized())
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -2995,4 +3231,10 @@ struct UsageDisplaySettingsSection: View {
                 .font(.caption)
         }
     }
+}
+
+#Preview {
+    SettingsScreen()
+        .environment(QuotaViewModel())
+        .frame(width: 700, height: 600)
 }

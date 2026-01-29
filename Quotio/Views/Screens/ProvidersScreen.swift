@@ -9,8 +9,8 @@
 //  - IDE Scan integrated into toolbar and empty state
 //
 
-import SwiftUI
 import AppKit
+import SwiftUI
 import UniformTypeIdentifiers
 
 struct ProvidersScreen: View {
@@ -20,19 +20,20 @@ struct ProvidersScreen: View {
     @State private var projectId: String = ""
     @State private var showProxyRequiredAlert = false
     @State private var showIDEScanSheet = false
-    @State private var showCustomProviderSheet = false
     @State private var showWarpConnectionSheet = false
     @State private var editingCustomProvider: CustomProvider?
     @State private var editingWarpToken: WarpService.WarpToken?
     @State private var showAddProviderPopover = false
     @State private var switchingAccount: AccountRowData?
+    @State private var configDifference: CustomProviderService.ConfigDifference?
+    @AppStorage("configSyncMode") private var configSyncMode: String = ConfigSyncMode.askBeforeSync.rawValue
 
     private let modeManager = OperatingModeManager.shared
     private let customProviderService = CustomProviderService.shared
     private let warpService = WarpService.shared
-    
+
     // MARK: - Computed Properties
-    
+
     /// Providers that can be added manually
     private var addableProviders: [AIProvider] {
         if modeManager.isLocalProxyMode {
@@ -41,7 +42,7 @@ struct ProvidersScreen: View {
             return AIProvider.allCases.filter { $0.supportsQuotaOnlyMode && $0.supportsManualAuth }
         }
     }
-    
+
     /// All accounts grouped by provider
     private var groupedAccounts: [AIProvider: [AccountRowData]] {
         var groups: [AIProvider: [AccountRowData]] = [:]
@@ -109,12 +110,12 @@ struct ProvidersScreen: View {
 
         return groups
     }
-    
+
     /// Sorted providers for consistent display order
     private var sortedProviders: [AIProvider] {
         groupedAccounts.keys.sorted { $0.displayName < $1.displayName }
     }
-    
+
     /// Total account count across all providers
     private var totalAccountCount: Int {
         groupedAccounts.values.reduce(0) { $0 + $1.count }
@@ -124,14 +125,14 @@ struct ProvidersScreen: View {
     private var providerAccountCounts: [AIProvider: Int] {
         groupedAccounts.mapValues { $0.count }
     }
-    
+
     // MARK: - Body
-    
+
     var body: some View {
         List {
             // Section 1: Your Accounts (grouped by provider)
             accountsSection
-            
+
             // Section 2: Custom Providers (Local Proxy Mode only)
             if modeManager.isLocalProxyMode {
                 customProvidersSection
@@ -154,7 +155,7 @@ struct ProvidersScreen: View {
             allowedContentTypes: [.json],
             allowsMultipleSelection: false
         ) { result in
-            if case .success(let urls) = result, let url = urls.first {
+            if case let .success(urls) = result, let url = urls.first {
                 Task { await viewModel.importVertexServiceAccount(url: url) }
             }
             // Failure case is silently ignored - user can retry via UI
@@ -172,15 +173,14 @@ struct ProvidersScreen: View {
         }
         .sheet(isPresented: $showIDEScanSheet) {
             IDEScanSheet {}
-            .environment(viewModel)
+                .environment(viewModel)
         }
-        .sheet(isPresented: $showCustomProviderSheet) {
-            CustomProviderSheet(provider: editingCustomProvider) { provider in
-                // Check if provider already exists by ID to determine if we're updating or adding
-                if customProviderService.providers.contains(where: { $0.id == provider.id }) {
-                    customProviderService.updateProvider(provider)
+        .sheet(item: $editingCustomProvider) { provider in
+            CustomProviderSheet(provider: provider) { updatedProvider in
+                if customProviderService.providers.contains(where: { $0.id == updatedProvider.id }) {
+                    customProviderService.updateProvider(updatedProvider)
                 } else {
-                    customProviderService.addProvider(provider)
+                    customProviderService.addProvider(updatedProvider)
                 }
                 editingCustomProvider = nil
                 syncCustomProvidersToConfig()
@@ -211,11 +211,35 @@ struct ProvidersScreen: View {
                     showIDEScanSheet = true
                 },
                 onAddCustomProvider: {
-                    editingCustomProvider = nil
-                    showCustomProviderSheet = true
+                    editingCustomProvider = CustomProvider(
+                        name: "",
+                        type: .openaiCompatibility,
+                        baseURL: "",
+                        apiKeys: [CustomAPIKeyEntry(apiKey: "")],
+                        models: [],
+                        headers: [],
+                        isEnabled: true
+                    )
                 },
                 onDismiss: {
                     showAddProviderPopover = false
+                }
+            )
+        }
+        .sheet(item: $configDifference) { difference in
+            ConfigSyncSheet(
+                difference: difference,
+                onSyncFromConfig: {
+                    Task {
+                        try? await customProviderService.syncFromConfig(path: CLIProxyManager.shared.effectiveConfigPath)
+                        configDifference = nil
+                    }
+                },
+                onSyncFromCache: {
+                    Task {
+                        syncCustomProvidersToConfig()
+                        configDifference = nil
+                    }
                 }
             )
         }
@@ -229,9 +253,9 @@ struct ProvidersScreen: View {
             .environment(viewModel)
         }
     }
-    
+
     // MARK: - Toolbar
-    
+
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
@@ -242,16 +266,21 @@ struct ProvidersScreen: View {
             }
             .help("providers.addAccount".localized())
         }
-        
+
         ToolbarItem(placement: .automatic) {
             Button {
                 Task {
-        if modeManager.isLocalProxyMode && viewModel.proxyManager.proxyStatus.running {
+                    viewModel.isLoadingQuotas = true
+                    defer { viewModel.isLoadingQuotas = false }
+                    
+                    if modeManager.isLocalProxyMode && viewModel.proxyManager.proxyStatus.running {
                         await viewModel.refreshData()
                     } else {
                         await viewModel.loadDirectAuthFiles()
                     }
                     await viewModel.refreshAutoDetectedProviders()
+                    
+                    await checkConfigSync()
                 }
             } label: {
                 if viewModel.isLoadingQuotas {
@@ -264,9 +293,9 @@ struct ProvidersScreen: View {
             .help("action.refresh".localized())
         }
     }
-    
+
     // MARK: - Accounts Section
-    
+
     @ViewBuilder
     private var accountsSection: some View {
         Section {
@@ -308,7 +337,7 @@ struct ProvidersScreen: View {
         } header: {
             HStack {
                 Label("providers.yourAccounts".localized(), systemImage: "person.2.badge.key")
-                
+
                 if totalAccountCount > 0 {
                     Spacer()
                     Text("\(totalAccountCount)")
@@ -325,7 +354,7 @@ struct ProvidersScreen: View {
             }
         }
     }
-    
+
     // MARK: - Custom Providers Section
 
     @ViewBuilder
@@ -340,7 +369,6 @@ struct ProvidersScreen: View {
                     provider: provider,
                     onEdit: {
                         editingCustomProvider = provider
-                        showCustomProviderSheet = true
                     },
                     onDelete: {
                         customProviderService.deleteProvider(id: provider.id)
@@ -372,7 +400,7 @@ struct ProvidersScreen: View {
                 .foregroundStyle(.tertiary)
         }
     }
-    
+
     // MARK: - Helper Functions
 
     private func handleAddProvider(_ provider: AIProvider) {
@@ -392,7 +420,7 @@ struct ProvidersScreen: View {
             selectedProvider = provider
         }
     }
-    
+
     private func deleteAccount(_ account: AccountRowData) async {
         // Only proxy accounts can be deleted via API
         guard account.canDelete else { return }
@@ -407,7 +435,7 @@ struct ProvidersScreen: View {
             }
             return
         }
-        
+
         // Handle Warp accounts (stored in WarpService)
         if account.provider == .warp {
             if let uuid = UUID(uuidString: account.id) {
@@ -424,13 +452,11 @@ struct ProvidersScreen: View {
     }
 
     private func handleEditGlmAccount(_ account: AccountRowData) {
-        // Find the GLM provider by ID and open edit sheet using CustomProviderSheet
         if let glmProvider = customProviderService.providers.first(where: { $0.id.uuidString == account.id }) {
             editingCustomProvider = glmProvider
-            showCustomProviderSheet = true
         }
     }
-    
+
     private func handleEditWarpAccount(_ account: AccountRowData) {
         // Find the Warp token by ID and open edit sheet
         if let token = warpService.tokens.first(where: { $0.id.uuidString == account.id }) {
@@ -440,9 +466,57 @@ struct ProvidersScreen: View {
     }
 
     private func syncCustomProvidersToConfig() {
+        if viewModel.proxyManager.proxyStatus.running, let apiClient = viewModel.apiClient {
+            Task {
+                // Silent failure - custom provider sync is non-critical
+                try? await customProviderService.syncToConfig(apiClient: apiClient)
+            }
+            return
+        }
+
         // Silent failure - custom provider sync is non-critical
         // Config will be synced on next proxy start
-        try? customProviderService.syncToConfigFile(configPath: viewModel.proxyManager.configPath)
+        try? customProviderService.syncToConfigFile(configPath: CLIProxyManager.shared.effectiveConfigPath)
+    }
+    
+    private func checkConfigSync() async {
+        guard modeManager.isLocalProxyMode else { return }
+        
+        let configPath = CLIProxyManager.shared.effectiveConfigPath
+        
+        do {
+            let difference = try await customProviderService.compareWithConfig(path: configPath)
+            
+            print("[ConfigSync] Comparison result:")
+            print("  - onlyInConfig: \(difference.onlyInConfig.count) items: \(difference.onlyInConfig.map(\.name))")
+            print("  - onlyInCache: \(difference.onlyInCache.count) items: \(difference.onlyInCache.map(\.name))")
+            print("  - different: \(difference.different.count) items")
+            print("  - hasDifferences: \(difference.hasDifferences)")
+            
+            guard difference.hasDifferences else { 
+                print("[ConfigSync] No differences found")
+                return 
+            }
+            
+            let mode = ConfigSyncMode(rawValue: configSyncMode) ?? .askBeforeSync
+            print("[ConfigSync] Sync mode: \(mode)")
+            
+            await MainActor.run {
+                switch mode {
+                case .askBeforeSync:
+                    configDifference = difference
+                    print("[ConfigSync] Showing sheet with difference")
+                case .syncFromConfig:
+                    Task {
+                        try? await customProviderService.syncFromConfig(path: configPath)
+                    }
+                case .syncFromCache:
+                    syncCustomProvidersToConfig()
+                }
+            }
+        } catch {
+            print("[ConfigSync] Error: \(error.localizedDescription)")
+        }
     }
 }
 
@@ -453,9 +527,9 @@ struct CustomProviderRow: View {
     let onEdit: () -> Void
     let onDelete: () -> Void
     let onToggle: () -> Void
-    
+
     @State private var showDeleteConfirmation = false
-    
+
     var body: some View {
         HStack(spacing: 12) {
             // Provider type icon
@@ -463,19 +537,19 @@ struct CustomProviderRow: View {
                 Circle()
                     .fill(provider.type.color.opacity(0.1))
                     .frame(width: 32, height: 32)
-                
+
                 Image(provider.type.providerIconName)
                     .resizable()
                     .aspectRatio(contentMode: .fit)
                     .frame(width: 18, height: 18)
             }
-            
+
             // Provider info
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(provider.name)
                         .fontWeight(.medium)
-                    
+
                     if !provider.isEnabled {
                         Text("customProviders.disabled".localized())
                             .font(.caption2)
@@ -486,25 +560,25 @@ struct CustomProviderRow: View {
                             .clipShape(Capsule())
                     }
                 }
-                
+
                 HStack(spacing: 6) {
                     Text(provider.type.localizedDisplayName)
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    
+
                     Text("•")
                         .font(.caption)
                         .foregroundStyle(.tertiary)
-                    
+
                     let keyCount = provider.apiKeys.count
                     Text("\(keyCount) \(keyCount == 1 ? "customProviders.key".localized() : "customProviders.keys".localized())")
                         .font(.caption)
                         .foregroundStyle(.tertiary)
                 }
             }
-            
+
             Spacer()
-            
+
             // Toggle button
             Button {
                 onToggle()
@@ -521,15 +595,15 @@ struct CustomProviderRow: View {
             } label: {
                 Label("action.edit".localized(), systemImage: "pencil")
             }
-            
+
             Button {
                 onToggle()
             } label: {
                 Label(provider.isEnabled ? "customProviders.disable".localized() : "customProviders.enable".localized(), systemImage: provider.isEnabled ? "xmark.circle" : "checkmark.circle")
             }
-            
+
             Divider()
-            
+
             Button(role: .destructive) {
                 showDeleteConfirmation = true
             } label: {
@@ -592,10 +666,10 @@ private class TooltipWindow: NSWindow {
             backing: .buffered,
             defer: true
         )
-        self.isOpaque = false
-        self.backgroundColor = .clear
-        self.level = .floating
-        self.ignoresMouseEvents = true
+        isOpaque = false
+        backgroundColor = .clear
+        level = .floating
+        ignoresMouseEvents = true
 
         let visualEffect = NSVisualEffectView()
         visualEffect.material = .toolTip
@@ -609,10 +683,10 @@ private class TooltipWindow: NSWindow {
             label.leadingAnchor.constraint(equalTo: visualEffect.leadingAnchor, constant: 8),
             label.trailingAnchor.constraint(equalTo: visualEffect.trailingAnchor, constant: -8),
             label.topAnchor.constraint(equalTo: visualEffect.topAnchor, constant: 4),
-            label.bottomAnchor.constraint(equalTo: visualEffect.bottomAnchor, constant: -4)
+            label.bottomAnchor.constraint(equalTo: visualEffect.bottomAnchor, constant: -4),
         ])
 
-        self.contentView = visualEffect
+        contentView = visualEffect
     }
 
     func show(text: String, near view: NSView) {
@@ -692,7 +766,7 @@ private struct NativeTooltipView: NSViewRepresentable {
 
 private extension View {
     func nativeTooltip(_ text: String) -> some View {
-        self.overlay(NativeTooltipView(text: text))
+        overlay(NativeTooltipView(text: text))
     }
 }
 
@@ -718,40 +792,40 @@ struct OAuthSheet: View {
     let provider: AIProvider
     @Binding var projectId: String
     let onDismiss: () -> Void
-    
+
     @State private var hasStartedAuth = false
     @State private var selectedKiroMethod: AuthCommand = .kiroImport
-    
+
     private var isPolling: Bool {
         viewModel.oauthState?.status == .polling || viewModel.oauthState?.status == .waiting
     }
-    
+
     private var isSuccess: Bool {
         viewModel.oauthState?.status == .success
     }
-    
+
     private var isError: Bool {
         viewModel.oauthState?.status == .error
     }
-    
+
     private var kiroAuthMethods: [AuthCommand] {
         [.kiroImport, .kiroGoogleLogin, .kiroAWSAuthCode, .kiroAWSLogin]
     }
-    
+
     var body: some View {
         VStack(spacing: 28) {
             ProviderIcon(provider: provider, size: 64)
-            
+
             VStack(spacing: 8) {
                 Text("oauth.connect".localized() + " " + provider.displayName)
                     .font(.title2)
                     .fontWeight(.bold)
-                
+
                 Text("oauth.authenticateWith".localized() + " " + provider.displayName)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
-            
+
             if provider == .gemini {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("oauth.projectId".localized())
@@ -762,7 +836,7 @@ struct OAuthSheet: View {
                 }
                 .frame(maxWidth: 320)
             }
-            
+
             if provider == .kiro {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("oauth.authMethod".localized())
@@ -775,24 +849,22 @@ struct OAuthSheet: View {
                     }
                     .pickerStyle(.menu)
                     .labelsHidden()
-                    
-
                 }
                 .frame(maxWidth: 320)
             }
-            
+
             if let state = viewModel.oauthState, state.provider == provider {
                 OAuthStatusView(status: state.status, error: state.error, state: state.state, provider: provider)
                     .transition(.opacity.combined(with: .scale(scale: 0.95)))
             }
-            
+
             HStack(spacing: 16) {
                 Button("action.cancel".localized(), role: .cancel) {
                     viewModel.cancelOAuth()
                     onDismiss()
                 }
                 .buttonStyle(.bordered)
-                
+
                 if isError {
                     Button {
                         hasStartedAuth = false
@@ -831,7 +903,7 @@ struct OAuthSheet: View {
         .onChange(of: viewModel.oauthState?.status) { _, newStatus in
             if newStatus == .success {
                 Task {
-                    try? await Task.sleep(nanoseconds: 1_500_000_000)
+                    try? await Task.sleep(nanoseconds: 1500000000)
                     onDismiss()
                 }
             }
@@ -844,10 +916,10 @@ private struct OAuthStatusView: View {
     let error: String?
     let state: String?
     let provider: AIProvider
-    
+
     /// Stable rotation angle for spinner animation (fixes UUID() infinite re-render)
     @State private var rotationAngle: Double = 0
-    
+
     var body: some View {
         Group {
             switch status {
@@ -860,14 +932,14 @@ private struct OAuthStatusView: View {
                         .foregroundStyle(.secondary)
                 }
                 .padding(.vertical, 16)
-                
+
             case .polling:
                 VStack(spacing: 12) {
                     ZStack {
                         Circle()
                             .stroke(provider.color.opacity(0.2), lineWidth: 4)
                             .frame(width: 60, height: 60)
-                        
+
                         Circle()
                             .trim(from: 0, to: 0.7)
                             .stroke(provider.color, style: StrokeStyle(lineWidth: 4, lineCap: .round))
@@ -878,19 +950,19 @@ private struct OAuthStatusView: View {
                                     rotationAngle = 360
                                 }
                             }
-                        
+
                         Image(systemName: "person.badge.key.fill")
                             .font(.title2)
                             .foregroundStyle(provider.color)
                     }
-                    
+
                     // For Copilot Device Code flow, show device code with copy button
                     if provider == .copilot, let deviceCode = state, !deviceCode.isEmpty {
                         VStack(spacing: 8) {
                             Text("oauth.enterCodeInBrowser".localized())
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
-                            
+
                             HStack(spacing: 12) {
                                 Text(deviceCode)
                                     .font(.system(size: 24, weight: .bold, design: .monospaced))
@@ -899,7 +971,7 @@ private struct OAuthStatusView: View {
                                     .padding(.vertical, 8)
                                     .background(provider.color.opacity(0.1))
                                     .cornerRadius(8)
-                                
+
                                 Button {
                                     NSPasteboard.general.clearContents()
                                     NSPasteboard.general.setString(deviceCode, forType: .string)
@@ -910,7 +982,7 @@ private struct OAuthStatusView: View {
                                 .buttonStyle(.subtle)
                                 .help("action.copyCode".localized())
                             }
-                            
+
                             Text("oauth.waitingForAuth".localized())
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
@@ -925,40 +997,40 @@ private struct OAuthStatusView: View {
                         Text("oauth.waitingForAuth".localized())
                             .font(.subheadline)
                             .fontWeight(.medium)
-                        
+
                         Text("oauth.completeBrowser".localized())
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
                 .padding(.vertical, 16)
-                
+
             case .success:
                 VStack(spacing: 12) {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 48))
                         .foregroundStyle(.green)
-                    
+
                     Text("oauth.success".localized())
                         .font(.headline)
                         .foregroundStyle(.green)
-                    
+
                     Text("oauth.closingSheet".localized())
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
                 .padding(.vertical, 16)
-                
+
             case .error:
                 VStack(spacing: 12) {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 48))
                         .foregroundStyle(.red)
-                    
+
                     Text("oauth.failed".localized())
                         .font(.headline)
                         .foregroundStyle(.red)
-                    
+
                     if let error = error {
                         Text(error)
                             .font(.caption)
@@ -972,4 +1044,10 @@ private struct OAuthStatusView: View {
         }
         .frame(minHeight: 100)
     }
+}
+
+#Preview {
+    ProvidersScreen()
+        .environment(QuotaViewModel())
+        .frame(width: 700, height: 600)
 }
