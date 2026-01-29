@@ -142,7 +142,7 @@ actor ManagementAPIClient {
         session.invalidateAndCancel()
     }
     
-    private func makeRequest(_ endpoint: String, method: String = "GET", body: Data? = nil, retryCount: Int = 0) async throws -> Data {
+    private func makeRequest(_ endpoint: String, method: String = "GET", body: Data? = nil, contentType: String = "application/json", retryCount: Int = 0) async throws -> Data {
         let requestId = String(UUID().uuidString.prefix(6))
         let activeCount = Self.incrementActiveRequests()
         let startTime = Date()
@@ -162,7 +162,7 @@ actor ManagementAPIClient {
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.addValue("Bearer \(authKey)", forHTTPHeaderField: "Authorization")
-        request.addValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.addValue(contentType, forHTTPHeaderField: "Content-Type")
         // Force new connection to avoid stale connection issues after idle periods
         request.addValue("close", forHTTPHeaderField: "Connection")
         
@@ -191,7 +191,7 @@ actor ManagementAPIClient {
                 Self.log("[\(clientId)][\(requestId)] RETRYING after 0.5s...")
                 // Small delay before retry
                 try? await Task.sleep(nanoseconds: 500_000_000) // 0.5 seconds
-                return try await makeRequest(endpoint, method: method, body: body, retryCount: retryCount + 1)
+                return try await makeRequest(endpoint, method: method, body: body, contentType: contentType, retryCount: retryCount + 1)
             }
             throw APIError.connectionError(error.localizedDescription)
         } catch {
@@ -326,6 +326,23 @@ actor ManagementAPIClient {
     func fetchConfig() async throws -> RemoteProxyConfig {
         let data = try await makeRequest("/config")
         return try JSONDecoder().decode(RemoteProxyConfig.self, from: data)
+    }
+
+    /// Fetch full YAML config
+    func fetchConfigYAML() async throws -> String {
+        let data = try await makeRequest("/config.yaml", contentType: "application/yaml")
+        guard let yaml = String(data: data, encoding: .utf8) else {
+            throw APIError.decodingError("Invalid config YAML response")
+        }
+        return yaml
+    }
+
+    /// Update full YAML config
+    func updateConfigYAML(_ yaml: String) async throws {
+        guard let data = yaml.data(using: .utf8) else {
+            throw APIError.decodingError("Invalid config YAML body")
+        }
+        _ = try await makeRequest("/config.yaml", method: "PUT", body: data, contentType: "application/yaml")
     }
     
     /// Get debug mode status
