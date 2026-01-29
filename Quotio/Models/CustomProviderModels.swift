@@ -20,7 +20,7 @@ enum CustomProviderType: String, CaseIterable, Codable, Identifiable, Sendable {
 
     var id: String { rawValue }
 
-    var displayName: String {
+    nonisolated var displayName: String {
         switch self {
         case .openaiCompatibility: return "OpenAI Compatible"
         case .claudeCompatibility: return "Claude Compatible"
@@ -98,17 +98,16 @@ enum CustomProviderType: String, CaseIterable, Codable, Identifiable, Sendable {
     }
     
     /// Whether this provider type requires a base URL
-    var requiresBaseURL: Bool {
+    nonisolated var requiresBaseURL: Bool {
         switch self {
         case .openaiCompatibility, .codexCompatibility:
             return true
         case .claudeCompatibility, .geminiCompatibility, .glmCompatibility:
-            return false // Has default base URL
+            return false
         }
     }
     
-    /// Default base URL for this provider type (if any)
-    var defaultBaseURL: String? {
+    nonisolated var defaultBaseURL: String? {
         switch self {
         case .claudeCompatibility:
             return "https://api.anthropic.com"
@@ -134,9 +133,9 @@ enum CustomProviderType: String, CaseIterable, Codable, Identifiable, Sendable {
     /// Whether this provider type supports custom headers
     var supportsCustomHeaders: Bool {
         switch self {
-        case .geminiCompatibility:
+        case .openaiCompatibility, .codexCompatibility, .geminiCompatibility, .claudeCompatibility:
             return true
-        case .openaiCompatibility, .claudeCompatibility, .codexCompatibility, .glmCompatibility:
+        case .glmCompatibility:
             return false
         }
     }
@@ -150,7 +149,7 @@ struct CustomAPIKeyEntry: Codable, Identifiable, Hashable, Sendable {
     var apiKey: String
     var proxyURL: String?
     
-    init(id: UUID = UUID(), apiKey: String, proxyURL: String? = nil) {
+    nonisolated init(id: UUID = UUID(), apiKey: String, proxyURL: String? = nil) {
         self.id = id
         self.apiKey = apiKey
         self.proxyURL = proxyURL
@@ -182,7 +181,7 @@ struct ModelMapping: Codable, Identifiable, Hashable, Sendable {
     var alias: String
     var thinkingBudget: String?
     
-    init(id: UUID = UUID(), name: String, alias: String, thinkingBudget: String? = nil) {
+    nonisolated init(id: UUID = UUID(), name: String, alias: String, thinkingBudget: String? = nil) {
         self.id = id
         self.name = name
         self.alias = alias
@@ -208,7 +207,7 @@ struct CustomHeader: Codable, Identifiable, Hashable, Sendable {
     var key: String
     var value: String
     
-    init(id: UUID = UUID(), key: String, value: String) {
+    nonisolated init(id: UUID = UUID(), key: String, value: String) {
         self.id = id
         self.key = key
         self.value = value
@@ -227,6 +226,7 @@ struct CustomProvider: Codable, Identifiable, Hashable, Sendable {
     var name: String
     var type: CustomProviderType
     var baseURL: String
+    var prefix: String?
     var apiKeys: [CustomAPIKeyEntry]
     var models: [ModelMapping]
     var headers: [CustomHeader]  // Only used for Gemini-compatible
@@ -234,11 +234,12 @@ struct CustomProvider: Codable, Identifiable, Hashable, Sendable {
     var createdAt: Date
     var updatedAt: Date
     
-    init(
+    nonisolated init(
         id: UUID = UUID(),
         name: String,
         type: CustomProviderType,
         baseURL: String = "",
+        prefix: String? = nil,
         apiKeys: [CustomAPIKeyEntry] = [],
         models: [ModelMapping] = [],
         headers: [CustomHeader] = [],
@@ -250,6 +251,7 @@ struct CustomProvider: Codable, Identifiable, Hashable, Sendable {
         self.name = name
         self.type = type
         self.baseURL = baseURL.isEmpty ? (type.defaultBaseURL ?? "") : baseURL
+        self.prefix = prefix?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true ? nil : prefix
         self.apiKeys = apiKeys
         self.models = models
         self.headers = headers
@@ -261,6 +263,7 @@ struct CustomProvider: Codable, Identifiable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case id, name, type
         case baseURL = "base-url"
+        case prefix
         case apiKeys = "api-keys"
         case models, headers
         case isEnabled = "is-enabled"
@@ -327,6 +330,17 @@ extension CustomProvider {
     private func generateOpenAICompatibilityYAML() -> String {
         var yaml = "  - name: \"\(escapedName)\"\n"
         yaml += "    base-url: \"\(baseURL)\"\n"
+
+        if let prefix, !prefix.isEmpty {
+            yaml += "    prefix: \"\(prefix)\"\n"
+        }
+        
+        if !headers.isEmpty {
+            yaml += "    headers:\n"
+            for header in headers {
+                yaml += "      \(header.key): \"\(header.value)\"\n"
+            }
+        }
         
         if !apiKeys.isEmpty {
             yaml += "    api-key-entries:\n"
@@ -357,6 +371,17 @@ extension CustomProvider {
             // Only include base-url if not default
             if !baseURL.isEmpty && baseURL != type.defaultBaseURL {
                 yaml += "    base-url: \"\(baseURL)\"\n"
+            }
+            
+            if !headers.isEmpty {
+                yaml += "    headers:\n"
+                for header in headers {
+                    yaml += "      \(header.key): \"\(header.value)\"\n"
+                }
+            }
+
+            if let prefix, !prefix.isEmpty {
+                yaml += "    prefix: \"\(prefix)\"\n"
             }
             
             if let proxyURL = key.proxyURL, !proxyURL.isEmpty {
@@ -390,6 +415,10 @@ extension CustomProvider {
                     yaml += "      \(header.key): \"\(header.value)\"\n"
                 }
             }
+
+            if let prefix, !prefix.isEmpty {
+                yaml += "    prefix: \"\(prefix)\"\n"
+            }
             
             if let proxyURL = key.proxyURL, !proxyURL.isEmpty {
                 yaml += "    proxy-url: \"\(proxyURL)\"\n"
@@ -403,6 +432,10 @@ extension CustomProvider {
         for key in apiKeys {
             yaml += "  - api-key: \"\(key.apiKey)\"\n"
             yaml += "    base-url: \"\(baseURL)\"\n"
+
+            if let prefix, !prefix.isEmpty {
+                yaml += "    prefix: \"\(prefix)\"\n"
+            }
 
             if let proxyURL = key.proxyURL, !proxyURL.isEmpty {
                 yaml += "    proxy-url: \"\(proxyURL)\"\n"
@@ -418,6 +451,10 @@ extension CustomProvider {
 
             if !baseURL.isEmpty && baseURL != type.defaultBaseURL {
                 yaml += "    base-url: \"\(baseURL)\"\n"
+            }
+
+            if let prefix, !prefix.isEmpty {
+                yaml += "    prefix: \"\(prefix)\"\n"
             }
 
             if let proxyURL = key.proxyURL, !proxyURL.isEmpty {
@@ -484,4 +521,34 @@ extension Array where Element == CustomProvider {
 
         return yaml
     }
+}
+
+// MARK: - Config Sync Settings
+
+/// Mode for syncing between config.yaml and local cache
+enum ConfigSyncMode: String, Codable, CaseIterable, Identifiable {
+    case askBeforeSync = "ask"
+    case syncFromConfig = "fromConfig"
+    case syncFromCache = "fromCache"
+    
+    var id: String { rawValue }
+    
+    var localizedDisplayName: String {
+        switch self {
+        case .askBeforeSync:
+            return "settings.configSync.mode.ask".localized()
+        case .syncFromConfig:
+            return "settings.configSync.mode.fromConfig".localized()
+        case .syncFromCache:
+            return "settings.configSync.mode.fromCache".localized()
+        }
+    }
+}
+
+/// Settings for config file synchronization
+struct ConfigSyncSettings: Codable, Sendable {
+    var customConfigPath: String?
+    var syncMode: ConfigSyncMode
+    
+    static let `default` = ConfigSyncSettings(customConfigPath: nil, syncMode: .askBeforeSync)
 }

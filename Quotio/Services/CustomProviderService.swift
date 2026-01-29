@@ -167,19 +167,27 @@ final class CustomProviderService {
             throw CustomProviderError.configFileNotFound
         }
         
-        var content = try String(contentsOfFile: configPath, encoding: .utf8)
+        let content = try String(contentsOfFile: configPath, encoding: .utf8)
+        let updatedContent = applyCustomProviders(to: content)
         
-        // Remove existing custom provider sections
-        content = removeCustomProviderSections(from: content)
-        
-        // Append new custom provider sections
+        try updatedContent.write(toFile: configPath, atomically: true, encoding: .utf8)
+    }
+
+    /// Update config using Management API
+    func syncToConfig(apiClient: ManagementAPIClient) async throws {
+        let content = try await apiClient.fetchConfigYAML()
+        let updatedContent = applyCustomProviders(to: content)
+        try await apiClient.updateConfigYAML(updatedContent)
+    }
+
+    private func applyCustomProviders(to content: String) -> String {
+        var updated = removeCustomProviderSections(from: content)
         let customProviderYAML = generateYAMLConfig()
         if !customProviderYAML.isEmpty {
-            content += "\n# Custom Providers (managed by Quotio)\n"
-            content += customProviderYAML
+            updated += "\n# Custom Providers (managed by Quotio)\n"
+            updated += customProviderYAML
         }
-        
-        try content.write(toFile: configPath, atomically: true, encoding: .utf8)
+        return updated
     }
     
     /// Remove custom provider sections from config content
@@ -311,6 +319,80 @@ final class CustomProviderService {
         }
         
         saveProviders()
+    }
+    
+    // MARK: - Config Sync
+    
+    struct ConfigDifference: Sendable, Identifiable {
+        let id = UUID()
+        let onlyInConfig: [CustomProvider]
+        let onlyInCache: [CustomProvider]
+        let different: [(config: CustomProvider, cache: CustomProvider)]
+        
+        var hasDifferences: Bool {
+            !onlyInConfig.isEmpty || !onlyInCache.isEmpty || !different.isEmpty
+        }
+    }
+    
+    func loadFromConfigFile(path: String) async throws -> [CustomProvider] {
+        let url = URL(fileURLWithPath: path)
+        let content = try String(contentsOf: url, encoding: .utf8)
+        let parsingService = YAMLParsingService()
+        return try await parsingService.parseCustomProviders(from: content)
+    }
+    
+    func compareWithConfig(path: String) async throws -> ConfigDifference {
+        let configProviders = try await loadFromConfigFile(path: path)
+        let cacheProviders = providers
+        
+        var onlyInConfig: [CustomProvider] = []
+        var onlyInCache: [CustomProvider] = []
+        var different: [(config: CustomProvider, cache: CustomProvider)] = []
+        
+        // Find providers only in config or different
+        for configProvider in configProviders {
+            if let cacheProvider = cacheProviders.first(where: { $0.name == configProvider.name && $0.type == configProvider.type }) {
+                if !areProvidersEqual(configProvider, cacheProvider) {
+                    different.append((config: configProvider, cache: cacheProvider))
+                }
+            } else {
+                onlyInConfig.append(configProvider)
+            }
+        }
+        
+        // Find providers only in cache
+        for cacheProvider in cacheProviders {
+            if !configProviders.contains(where: { $0.name == cacheProvider.name && $0.type == cacheProvider.type }) {
+                onlyInCache.append(cacheProvider)
+            }
+        }
+        
+        return ConfigDifference(onlyInConfig: onlyInConfig, onlyInCache: onlyInCache, different: different)
+    }
+    
+    func syncFromConfig(path: String) async throws {
+        let configProviders = try await loadFromConfigFile(path: path)
+        providers = configProviders
+        saveProviders()
+    }
+    
+    private func areProvidersEqual(_ a: CustomProvider, _ b: CustomProvider) -> Bool {
+        guard a.name == b.name &&
+              a.type == b.type &&
+              a.baseURL == b.baseURL &&
+              a.prefix == b.prefix &&
+              a.apiKeys.map(\.apiKey) == b.apiKeys.map(\.apiKey) &&
+              a.isEnabled == b.isEnabled &&
+              a.models.count == b.models.count else {
+            return false
+        }
+        
+        for (modelA, modelB) in zip(a.models, b.models) {
+            if modelA.name != modelB.name || modelA.alias != modelB.alias {
+                return false
+            }
+        }
+        return true
     }
 }
 
