@@ -5,6 +5,7 @@
 
 import Foundation
 import Observation
+import SwiftUI
 
 // MARK: - Cached Entry Info
 
@@ -208,6 +209,11 @@ final class FallbackSettingsManager {
 
         // Clear cached route state when order changes (cached index may be invalid)
         clearRouteState(for: virtualModelName)
+    }
+
+    /// Move virtual model in the list (for group-level reordering)
+    func moveVirtualModel(from source: IndexSet, to destination: Int) {
+        configuration.virtualModels.move(fromOffsets: source, toOffset: destination)
     }
 
     // MARK: - Persistence

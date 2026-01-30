@@ -10,6 +10,7 @@ struct FallbackScreen: View {
     @State private var fallbackSettings = FallbackSettingsManager.shared
     @State private var showAddVirtualModelSheet = false
     @State private var editingVirtualModel: VirtualModel?
+    @State private var editingGroupModel: VirtualModel?
     @State private var showAddEntrySheet = false
     @State private var addingEntryToModelId: UUID?
     @State private var showReconfigureAlert = false
@@ -84,6 +85,30 @@ struct FallbackScreen: View {
                 }
             )
         }
+        .sheet(item: $editingGroupModel) { model in
+            EditVirtualModelSheet(
+                virtualModelId: model.id,
+                virtualModelName: model.name,
+                availableModels: availableModels,
+                getEntries: {
+                    fallbackSettings.virtualModels.first(where: { $0.id == model.id })?.fallbackEntries ?? []
+                },
+                onAddEntry: { provider, modelName in
+                    fallbackSettings.addFallbackEntry(to: model.id, provider: provider, modelName: modelName)
+                },
+                onDeleteEntries: { entryIds in
+                    for entryId in entryIds {
+                        fallbackSettings.removeFallbackEntry(from: model.id, entryId: entryId)
+                    }
+                },
+                onMoveEntry: { source, destination in
+                    fallbackSettings.moveFallbackEntry(in: model.id, from: source, to: destination)
+                },
+                onDismiss: {
+                    editingGroupModel = nil
+                }
+            )
+        }
         .task {
             await loadModelsIfNeeded()
         }
@@ -116,6 +141,27 @@ struct FallbackScreen: View {
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
+        // Refresh button
+        ToolbarItem(placement: .primaryAction) {
+            Button {
+                Task {
+                    await viewModel.agentSetupViewModel.loadModels(forceRefresh: true)
+                }
+            } label: {
+                Image(systemName: "arrow.clockwise")
+                    .opacity(viewModel.agentSetupViewModel.isFetchingModels ? 0 : 1)
+                    .overlay {
+                        if viewModel.agentSetupViewModel.isFetchingModels {
+                            ProgressView()
+                                .scaleEffect(0.7)
+                        }
+                    }
+            }
+            .help("fallback.refreshModels".localized())
+            .disabled(!viewModel.proxyManager.proxyStatus.running || viewModel.agentSetupViewModel.isFetchingModels)
+        }
+
+        // Add virtual model button
         ToolbarItem(placement: .primaryAction) {
             Button {
                 showAddVirtualModelSheet = true
@@ -272,6 +318,9 @@ struct FallbackScreen: View {
                         onEdit: {
                             editingVirtualModel = model
                         },
+                        onEditGroup: {
+                            editingGroupModel = model
+                        },
                         onDelete: {
                             fallbackSettings.removeVirtualModel(id: model.id)
                         },
@@ -285,6 +334,9 @@ struct FallbackScreen: View {
                             fallbackSettings.moveFallbackEntry(in: model.id, from: source, to: destination)
                         }
                     )
+                }
+                .onMove { source, destination in
+                    fallbackSettings.moveVirtualModel(from: source, to: destination)
                 }
             }
         } header: {
@@ -358,6 +410,7 @@ struct VirtualModelRow: View {
     let isGlobalEnabled: Bool
     let onToggle: () -> Void
     let onEdit: () -> Void
+    let onEditGroup: () -> Void
     let onDelete: () -> Void
     let onAddEntry: () -> Void
     let onDeleteEntry: (UUID) -> Void
@@ -441,6 +494,12 @@ struct VirtualModelRow: View {
                 onEdit()
             } label: {
                 Label("action.rename".localized(), systemImage: "pencil")
+            }
+
+            Button {
+                onEditGroup()
+            } label: {
+                Label("fallback.editGroup".localized(), systemImage: "square.and.pencil")
             }
 
             Button {
