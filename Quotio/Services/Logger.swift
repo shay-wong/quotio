@@ -26,6 +26,10 @@ nonisolated enum Log {
     private static let keychainLogger = Logger(subsystem: subsystem, category: "Keychain")
     private static let warmupLogger = Logger(subsystem: subsystem, category: "Warmup")
     private static let updateLogger = Logger(subsystem: subsystem, category: "Update")
+    private static let tunnelLogger = Logger(subsystem: subsystem, category: "Tunnel")
+    private static let modelLogger = Logger(subsystem: subsystem, category: "Model")
+    private static let requestLogger = Logger(subsystem: subsystem, category: "Request")
+    private static let settingsLogger = Logger(subsystem: subsystem, category: "Settings")
     
     // MARK: - Public Logging Methods
     
@@ -82,6 +86,38 @@ nonisolated enum Log {
         #if DEBUG
         let filename = URL(fileURLWithPath: file).deletingPathExtension().lastPathComponent
         updateLogger.debug("[\(filename)] \(message)")
+        #endif
+    }
+    
+    /// Log tunnel-related debug messages
+    static func tunnel(_ message: String, file: String = #file) {
+        #if DEBUG
+        let filename = URL(fileURLWithPath: file).deletingPathExtension().lastPathComponent
+        tunnelLogger.debug("[\(filename)] \(message)")
+        #endif
+    }
+    
+    /// Log model-related debug messages
+    static func model(_ message: String, file: String = #file) {
+        #if DEBUG
+        let filename = URL(fileURLWithPath: file).deletingPathExtension().lastPathComponent
+        modelLogger.debug("[\(filename)] \(message)")
+        #endif
+    }
+    
+    /// Log request tracking debug messages
+    static func request(_ message: String, file: String = #file) {
+        #if DEBUG
+        let filename = URL(fileURLWithPath: file).deletingPathExtension().lastPathComponent
+        requestLogger.debug("[\(filename)] \(message)")
+        #endif
+    }
+    
+    /// Log settings-related debug messages
+    static func settings(_ message: String, file: String = #file) {
+        #if DEBUG
+        let filename = URL(fileURLWithPath: file).deletingPathExtension().lastPathComponent
+        settingsLogger.debug("[\(filename)] \(message)")
         #endif
     }
     

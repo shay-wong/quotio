@@ -563,9 +563,13 @@ private struct ModelTestService {
         extraHeaders: [String: String],
         bodyOverrides: [String: Any]
     ) async -> ModelTestResult {
+        Log.model("testModel: starting test for model '\(model)'")
+        Log.model("testModel: baseURL=\(baseURL), apiKey=\(apiKey.prefix(8))..., providerType=\(providerType)")
+        
         let start = Date()
         do {
             guard let target = buildRequestTarget(baseURL: baseURL, model: model, apiKey: apiKey) else {
+                Log.error("testModel: FAILED - invalid URL for model '\(model)'")
                 return ModelTestResult(
                     model: model,
                     status: .error,
@@ -580,7 +584,12 @@ private struct ModelTestService {
                 )
             }
 
-            var headers: [String: String] = ["Content-Type": "application/json"]
+            Log.model("testModel: target URL=\(target.url.absoluteString), protocol=\(target.protocolType)")
+
+            var headers: [String: String] = [
+                "Content-Type": "application/json",
+                "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+            ]
 
             for header in baseHeaders {
                 let key = header.key.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -600,8 +609,10 @@ private struct ModelTestService {
                 if headers["anthropic-version"] == nil {
                     headers["anthropic-version"] = "2023-06-01"
                 }
+                Log.model("testModel: using Anthropic protocol (x-api-key + anthropic-version)")
             } else if !apiKey.isEmpty {
                 headers["Authorization"] = "Bearer \(apiKey)"
+                Log.model("testModel: using OpenAI protocol (Authorization: Bearer)")
             }
 
             if stream {
@@ -632,6 +643,7 @@ private struct ModelTestService {
             var responseHeaders: [String: Any]? = nil
 
             if let apiClient {
+                Log.model("testModel: using ManagementAPIClient.apiCall()")
                 let request = APICallRequest(
                     authIndex: nil,
                     method: "POST",
@@ -641,7 +653,9 @@ private struct ModelTestService {
                 )
                 let response = try await apiClient.apiCall(request)
                 responseHeaders = mapResponseHeaders(response.header)
+                Log.model("testModel: apiCall response statusCode=\(response.statusCode)")
                 guard (200...299).contains(response.statusCode) else {
+                    Log.error("testModel: FAILED - HTTP \(response.statusCode)")
                     return ModelTestResult(
                         model: model,
                         status: .error,
@@ -657,6 +671,7 @@ private struct ModelTestService {
                 }
                 responseText = response.body ?? ""
             } else {
+                Log.model("testModel: using direct URLSession (no apiClient)")
                 var request = URLRequest(url: target.url)
                 request.httpMethod = "POST"
                 request.httpBody = bodyData
@@ -665,6 +680,7 @@ private struct ModelTestService {
                 }
                 let (data, response) = try await URLSession.shared.data(for: request)
                 guard let http = response as? HTTPURLResponse else {
+                    Log.error("testModel: FAILED - invalid response type")
                     return ModelTestResult(
                         model: model,
                         status: .error,
@@ -678,7 +694,9 @@ private struct ModelTestService {
                         errorMessage: nil
                     )
                 }
+                Log.model("testModel: URLSession response statusCode=\(http.statusCode)")
                 guard (200...299).contains(http.statusCode) else {
+                    Log.error("testModel: FAILED - HTTP \(http.statusCode)")
                     return ModelTestResult(
                         model: model,
                         status: .error,
@@ -698,6 +716,7 @@ private struct ModelTestService {
 
             let latencyMs = Int(Date().timeIntervalSince(start) * 1000)
             if isHTMLChallenge(responseText) {
+                Log.error("testModel: FAILED - HTML challenge detected")
                 return ModelTestResult(
                     model: model,
                     status: .error,
@@ -712,6 +731,7 @@ private struct ModelTestService {
                 )
             }
 
+            Log.model("testModel: SUCCESS for model '\(model)' in \(latencyMs)ms")
             return ModelTestResult(
                 model: model,
                 status: .success,
@@ -726,6 +746,7 @@ private struct ModelTestService {
             )
         } catch {
             let latencyMs = Int(Date().timeIntervalSince(start) * 1000)
+            Log.error("testModel: EXCEPTION - \(error.localizedDescription)")
             return ModelTestResult(
                 model: model,
                 status: .error,
@@ -756,12 +777,17 @@ private struct ModelTestService {
             return ModelTestTarget(url: directURL, protocolType: .openAIChat)
         }
 
-        let modelLowercased = model.lowercased()
-        let protocolType: ModelTestProtocol = (providerType == .claudeCompatibility
-            || modelLowercased.contains("claude")
-            || modelLowercased.contains("anthropic"))
-            ? .anthropicMessages
-            : .openAIChat
+        let protocolType: ModelTestProtocol
+        if providerType == .openaiCompatibility {
+            protocolType = .openAIChat
+        } else if providerType == .claudeCompatibility {
+            protocolType = .anthropicMessages
+        } else {
+            let modelLowercased = model.lowercased()
+            protocolType = (modelLowercased.contains("claude") || modelLowercased.contains("anthropic"))
+                ? .anthropicMessages
+                : .openAIChat
+        }
 
         let sanitized = normalizedBaseURL(trimmed)
         let url: URL?

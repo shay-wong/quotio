@@ -1075,12 +1075,19 @@ final class QuotaViewModel {
     }
     
     func refreshData() async {
-        guard let client = apiClient else { return }
+        guard let client = apiClient else {
+            Log.quota("refreshData: apiClient is nil, skipping refresh")
+            return
+        }
+        
+        Log.quota("refreshData: starting data refresh")
         
         do {
             // Serialize requests to avoid connection contention (issue #37)
             // This reduces pressure on the connection pool
+            Log.quota("refreshData: fetching auth files...")
             let newAuthFiles = try await client.fetchAuthFiles()
+            Log.quota("refreshData: received \(newAuthFiles.count) auth files")
 
             // Only update timestamp if auth files actually changed (account added/removed)
             let oldNames = Set(self.authFiles.map { $0.name })
@@ -1091,11 +1098,14 @@ final class QuotaViewModel {
 
             self.authFiles = newAuthFiles
 
+            Log.quota("refreshData: fetching usage stats...")
             self.usageStats = try await client.fetchUsageStats()
+            Log.quota("refreshData: fetching API keys...")
             self.apiKeys = try await client.fetchAPIKeys()
             
             // Clear any previous error on success
             errorMessage = nil
+            Log.quota("refreshData: all fetches succeeded")
             
             checkAccountStatusChanges()
             
@@ -1116,6 +1126,7 @@ final class QuotaViewModel {
             }
         } catch {
             if !Task.isCancelled {
+                Log.error("refreshData: FAILED - \(error.localizedDescription)")
                 errorMessage = error.localizedDescription
             }
         }
@@ -1134,7 +1145,7 @@ final class QuotaViewModel {
     
     func refreshAllQuotas() async {
         guard !isLoadingQuotas else { return }
-
+        
         isLoadingQuotas = true
         lastQuotaRefresh = Date()
 
@@ -1149,7 +1160,7 @@ final class QuotaViewModel {
         async let kiro: () = refreshKiroQuotasInternal()
 
         _ = await (antigravity, openai, copilot, claudeCode, glm, warp, kiro)
-
+        
         checkQuotaNotifications()
         autoSelectMenuBarItems()
 
@@ -1163,7 +1174,7 @@ final class QuotaViewModel {
     /// Note: Cursor and Trae require explicit user scan (issue #29)
     func refreshQuotasUnified() async {
         guard !isLoadingQuotas else { return }
-
+        
         isLoadingQuotas = true
         lastQuotaRefreshTime = Date()
         lastQuotaRefresh = Date()
@@ -1330,7 +1341,7 @@ final class QuotaViewModel {
             oauthState = OAuthState(provider: provider, status: .error, error: "Proxy not running. Please start the proxy first.")
             return
         }
-
+        
         oauthState = OAuthState(provider: provider, status: .waiting)
         
         do {
@@ -1344,7 +1355,7 @@ final class QuotaViewModel {
             if let url = URL(string: urlString) {
                 NSWorkspace.shared.open(url)
             }
-            
+        
             oauthState = OAuthState(provider: provider, status: .polling, state: state)
             await pollOAuthStatus(state: state, provider: provider)
             

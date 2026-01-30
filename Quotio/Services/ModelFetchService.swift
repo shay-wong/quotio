@@ -104,15 +104,14 @@ actor ModelFetchService {
         
         let endpoint = "\(base)/v1/models"
         
-        NSLog("[ModelFetchService] Fetching models from: \(endpoint)")
-        // Log only first 10 chars of API key for security
-        NSLog("[ModelFetchService] API Key prefix: \(String(apiKey.prefix(10)))...")
+        Log.model("Fetching models from: \(endpoint)")
+        Log.model("API Key prefix: \(String(apiKey.prefix(10)))...")
         if let headers = customHeaders, !headers.isEmpty {
-            NSLog("[ModelFetchService] Custom headers: \(headers.keys.joined(separator: ", "))")
+            Log.model("Custom headers: \(headers.keys.joined(separator: ", "))")
         }
         
         guard let url = URL(string: endpoint) else {
-            NSLog("[ModelFetchService] Invalid URL: \(endpoint)")
+                Log.model("Invalid URL: \(endpoint)")
             throw ModelFetchError.invalidURL
         }
         
@@ -134,15 +133,14 @@ actor ModelFetchService {
             let (data, response) = try await session.data(for: request)
             
             guard let httpResponse = response as? HTTPURLResponse else {
-                NSLog("[ModelFetchService] Invalid response type")
+                Log.model("Invalid response type")
                 throw ModelFetchError.invalidResponse
             }
             
-            NSLog("[ModelFetchService] HTTP Status: \(httpResponse.statusCode)")
+            Log.model("HTTP Status: \(httpResponse.statusCode)")
             
             if let responseBody = String(data: data, encoding: .utf8) {
-                // Log only first 500 chars to avoid flooding logs
-                NSLog("[ModelFetchService] Response body preview: \(String(responseBody.prefix(500)))")
+                Log.model("Response body preview: \(String(responseBody.prefix(500)))")
             }
             
             guard 200...299 ~= httpResponse.statusCode else {
@@ -150,12 +148,12 @@ actor ModelFetchService {
             }
             
             let modelsResponse = try JSONDecoder().decode(ModelsResponse.self, from: data)
-            NSLog("[ModelFetchService] Found \(modelsResponse.data.count) models")
+            Log.model("Found \(modelsResponse.data.count) models")
             return modelsResponse.data.map { $0.id }
         } catch let error as ModelFetchError {
             throw error
         } catch let error as DecodingError {
-            NSLog("[ModelFetchService] Decoding error: \(error)")
+            Log.model("Decoding error: \(error)")
             throw ModelFetchError.decodingError(error.localizedDescription)
         } catch {
             throw ModelFetchError.networkError(error.localizedDescription)

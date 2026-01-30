@@ -201,8 +201,10 @@ actor ManagementAPIClient {
     }
     
     func fetchAuthFiles() async throws -> [AuthFile] {
+        Log.api("fetchAuthFiles: requesting /auth-files")
         let data = try await makeRequest("/auth-files")
         let response = try JSONDecoder().decode(AuthFilesResponse.self, from: data)
+        Log.api("fetchAuthFiles: received \(response.files.count) auth files")
         return response.files
     }
     
@@ -214,9 +216,12 @@ actor ManagementAPIClient {
     }
     
     func apiCall(_ request: APICallRequest) async throws -> APICallResponse {
+        Log.api("apiCall: POST /api-call url=\(request.url) method=\(request.method)")
         let body = try JSONEncoder().encode(request)
         let data = try await makeRequest("/api-call", method: "POST", body: body)
-        return try JSONDecoder().decode(APICallResponse.self, from: data)
+        let response = try JSONDecoder().decode(APICallResponse.self, from: data)
+        Log.api("apiCall: response statusCode=\(response.statusCode)")
+        return response
     }
     
     func deleteAuthFile(name: String) async throws {
@@ -228,8 +233,11 @@ actor ManagementAPIClient {
     }
     
     func fetchUsageStats() async throws -> UsageStats {
+        Log.api("fetchUsageStats: requesting /usage")
         let data = try await makeRequest("/usage")
-        return try JSONDecoder().decode(UsageStats.self, from: data)
+        let stats = try JSONDecoder().decode(UsageStats.self, from: data)
+        Log.api("fetchUsageStats: received usage stats")
+        return stats
     }
     
     func getOAuthURL(for provider: AIProvider, projectId: String? = nil) async throws -> OAuthURLResponse {
@@ -441,8 +449,10 @@ actor ManagementAPIClient {
     }
     
     func fetchAPIKeys() async throws -> [String] {
+        Log.api("fetchAPIKeys: requesting /api-keys")
         let data = try await makeRequest("/api-keys")
         let response = try JSONDecoder().decode(APIKeysResponse.self, from: data)
+        Log.api("fetchAPIKeys: received \(response.apiKeys.count) API keys")
         return response.apiKeys
     }
     
@@ -484,10 +494,13 @@ actor ManagementAPIClient {
     /// Check if proxy is responding by calling the debug endpoint.
     /// This is simpler than /health which may not exist.
     func checkProxyResponding() async -> Bool {
+        Log.api("checkProxyResponding: calling /debug endpoint at \(baseURL)")
         do {
             _ = try await makeRequest("/debug")
+            Log.api("checkProxyResponding: /debug succeeded")
             return true
         } catch {
+            Log.error("checkProxyResponding: /debug failed - \(error.localizedDescription)")
             return false
         }
     }

@@ -41,7 +41,7 @@ final class TunnelManager {
     
     func startTunnel(port: UInt16) async {
         guard tunnelState.status == .idle || tunnelState.status == .error else {
-            NSLog("[TunnelManager] Cannot start tunnel: status is %@", tunnelState.status.rawValue)
+            Log.tunnel("Cannot start tunnel: status is \(tunnelState.status.rawValue)")
             return
         }
         
@@ -64,14 +64,14 @@ final class TunnelManager {
                 Task { @MainActor in
                     guard let self = self else { return }
                     guard self.tunnelRequestId == currentRequestId else {
-                        NSLog("[TunnelManager] Ignoring stale callback for request %llu (current: %llu)", currentRequestId, self.tunnelRequestId)
+                        Log.tunnel("Ignoring stale callback for request \(currentRequestId) (current: \(self.tunnelRequestId))")
                         return
                     }
                     self.tunnelState.publicURL = url
                     self.tunnelState.status = .active
                     self.tunnelState.startTime = Date()
                     self.cancelStartTimeout()
-                    NSLog("[TunnelManager] Tunnel active: %@", url)
+                    Log.tunnel("Tunnel active: \(url)")
                 }
             }
 
@@ -83,13 +83,13 @@ final class TunnelManager {
             tunnelState.status = .error
             tunnelState.errorMessage = error.localizedMessage
             cancelStartTimeout()
-            NSLog("[TunnelManager] Failed to start tunnel: %@", error.localizedMessage)
+            Log.tunnel("Failed to start tunnel: \(error.localizedMessage)")
         } catch {
             guard tunnelRequestId == currentRequestId else { return }
             tunnelState.status = .error
             tunnelState.errorMessage = error.localizedDescription
             cancelStartTimeout()
-            NSLog("[TunnelManager] Failed to start tunnel: %@", error.localizedDescription)
+            Log.tunnel("Failed to start tunnel: \(error.localizedDescription)")
         }
     }
     
@@ -107,7 +107,7 @@ final class TunnelManager {
         await service.stop()
         
         tunnelState.reset()
-        NSLog("[TunnelManager] Tunnel stopped")
+        Log.tunnel("Tunnel stopped")
     }
     
     func toggle(port: UInt16) async {
@@ -149,7 +149,7 @@ final class TunnelManager {
                 if !isRunning && (currentStatus == .active || currentStatus == .starting) {
                     self.tunnelState.status = .error
                     self.tunnelState.errorMessage = "tunnel.error.unexpectedExit".localized()
-                    NSLog("[TunnelManager] Tunnel process exited unexpectedly")
+                    Log.tunnel("Tunnel process exited unexpectedly")
                     await self.service.stop()
                     break
                 }
@@ -171,7 +171,7 @@ final class TunnelManager {
             guard self.tunnelState.status == .starting else { return }
             self.tunnelState.status = .error
             self.tunnelState.errorMessage = "tunnel.error.startTimeout".localized()
-            NSLog("[TunnelManager] Tunnel start timed out after %.0f seconds", self.startTimeoutSeconds)
+            Log.tunnel("Tunnel start timed out after \(self.startTimeoutSeconds) seconds")
             await self.service.stop()
         }
     }

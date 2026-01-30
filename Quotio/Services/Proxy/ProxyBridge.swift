@@ -474,6 +474,7 @@ final class ProxyBridge {
 
         // Check if fallback is enabled
         guard settings.isEnabled else {
+            Log.proxy("createFallbackContext: fallback disabled")
             return .empty
         }
 
@@ -481,21 +482,32 @@ final class ProxyBridge {
         guard let bodyData = body.data(using: .utf8),
               let json = try? JSONSerialization.jsonObject(with: bodyData) as? [String: Any],
               let model = json["model"] as? String else {
+            Log.proxy("createFallbackContext: no model found in request body")
             return .empty
         }
 
+        Log.proxy("createFallbackContext: checking model '\(model)'")
+
         // Check if this is a virtual model
         guard settings.isVirtualModel(model) else {
+            Log.proxy("createFallbackContext: '\(model)' is not a virtual model")
             return .empty
         }
 
         guard let virtualModel = settings.findVirtualModel(name: model) else {
+            Log.proxy("createFallbackContext: virtual model '\(model)' not found in settings")
             return .empty
         }
 
         let entries = virtualModel.sortedEntries
         guard !entries.isEmpty else {
+            Log.proxy("createFallbackContext: virtual model '\(model)' has no entries")
             return .empty
+        }
+
+        Log.proxy("createFallbackContext: virtual model '\(model)' has \(entries.count) fallback entries")
+        for (index, entry) in entries.enumerated() {
+            Log.proxy("createFallbackContext:   [\(index)] provider=\(entry.provider.rawValue) modelId=\(entry.modelId)")
         }
 
         // Get cached entry ID and find its current index (handles reordering correctly)
@@ -505,6 +517,7 @@ final class ProxyBridge {
             if let cachedIndex = entries.firstIndex(where: { $0.id == cachedEntryId }) {
                 startIndex = cachedIndex
                 wasLoadedFromCache = true
+                Log.proxy("createFallbackContext: using cached entry at index \(startIndex)")
             }
         }
 

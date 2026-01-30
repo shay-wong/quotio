@@ -76,7 +76,7 @@ final class RequestTracker {
             requestHistory = store.entries
             stats = store.calculateStats()
             saveToDisk()
-            NSLog("[RequestTracker] Trimmed to \(reducedLimit) entries for background")
+            Log.request("Trimmed to \(reducedLimit) entries for background")
         }
     }
     
@@ -85,13 +85,13 @@ final class RequestTracker {
     /// Start tracking (called when proxy starts)
     func start() {
         isActive = true
-        NSLog("[RequestTracker] Started tracking")
+        Log.request("Started tracking")
     }
     
     /// Stop tracking (called when proxy stops)
     func stop() {
         isActive = false
-        NSLog("[RequestTracker] Stopped tracking")
+        Log.request("Stopped tracking")
     }
     
     /// Add a request from ProxyBridge callback
@@ -150,7 +150,7 @@ final class RequestTracker {
     
     private func loadFromDisk() {
         guard FileManager.default.fileExists(atPath: storageURL.path) else {
-            NSLog("[RequestTracker] No history file found, starting fresh")
+            Log.request("No history file found, starting fresh")
             return
         }
 
@@ -161,13 +161,13 @@ final class RequestTracker {
             store = try decoder.decode(RequestHistoryStore.self, from: data)
             requestHistory = store.entries
             stats = store.calculateStats()
-            NSLog("[RequestTracker] Loaded \(store.entries.count) entries from disk")
+            Log.request("Loaded \(store.entries.count) entries from disk")
         } catch {
-            NSLog("[RequestTracker] Failed to load history: \(error)")
+            Log.request("Failed to load history: \(error)")
             lastError = error.localizedDescription
             // If decoding fails due to format mismatch, clear the corrupt file
             try? FileManager.default.removeItem(at: storageURL)
-            NSLog("[RequestTracker] Removed corrupt history file, starting fresh")
+            Log.request("Removed corrupt history file, starting fresh")
         }
     }
     
@@ -185,7 +185,7 @@ final class RequestTracker {
                 let data = try encoder.encode(storeSnapshot)
                 try data.write(to: storageURLSnapshot)
             } catch {
-                NSLog("[RequestTracker] Failed to save history: \(error)")
+                Log.request("Failed to save history: \(error)")
             }
         }
     }

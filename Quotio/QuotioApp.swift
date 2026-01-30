@@ -315,11 +315,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let proxyManager = CLIProxyManager.shared
+        let useBridgeMode = UserDefaults.standard.bool(forKey: "useBridgeMode")
+        
+        // If proxy was attached (not started by App) and bridge mode is on, ask user
+        if proxyManager.wasAttached && useBridgeMode && proxyManager.proxyStatus.running {
+            let alert = NSAlert()
+            alert.messageText = "proxy.shutdown.title".localized()
+            alert.informativeText = "proxy.shutdown.message".localized()
+            alert.addButton(withTitle: "proxy.shutdown.stopAll".localized())
+            alert.addButton(withTitle: "proxy.shutdown.keepRunning".localized())
+            alert.addButton(withTitle: "action.cancel".localized())
+            alert.alertStyle = .warning
+            
+            let response = alert.runModal()
+            switch response {
+            case .alertFirstButtonReturn:
+                // Stop all - kill both ports
+                CLIProxyManager.terminateProxyOnShutdown(killInternalPort: true)
+                return .terminateNow
+            case .alertSecondButtonReturn:
+                // Keep CLIProxyAPI running - only kill bridge port
+                CLIProxyManager.terminateProxyOnShutdown(killInternalPort: false)
+                return .terminateNow
+            default:
+                // Cancel - don't quit
+                return .terminateCancel
+            }
+        }
+        
+        // App started the proxy or no bridge mode - just terminate normally
+        CLIProxyManager.terminateProxyOnShutdown(killInternalPort: true)
+        return .terminateNow
+    }
+    
     func applicationWillTerminate(_ notification: Notification) {
         // Stop background polling
         AtomFeedUpdateService.shared.stopPolling()
-
-        CLIProxyManager.terminateProxyOnShutdown()
         
         // Use semaphore to ensure tunnel cleanup completes before app terminates
         // with a timeout to prevent hanging termination
@@ -335,7 +368,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if result == .timedOut {
             // Fallback: force kill orphan processes if stopTunnel timed out
             TunnelManager.cleanupOrphans()
-            NSLog("[AppDelegate] Tunnel cleanup timed out, forced orphan cleanup")
+            Log.debug("Tunnel cleanup timed out, forced orphan cleanup")
         }
     }
 

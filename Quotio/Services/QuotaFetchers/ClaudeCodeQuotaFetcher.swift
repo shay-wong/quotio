@@ -154,13 +154,13 @@ actor ClaudeCodeQuotaFetcher {
                 }
                 // Other non-2xx status codes
                 if !(200...299 ~= httpResponse.statusCode) {
-                    NSLog("[ClaudeQuota] HTTP error: \(httpResponse.statusCode)")
+                    Log.quota("HTTP error: \(httpResponse.statusCode)")
                     return .otherError
                 }
             }
 
             guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                NSLog("[ClaudeQuota] Failed to parse JSON response")
+                Log.quota("Failed to parse JSON response")
                 return .otherError
             }
 
@@ -172,10 +172,10 @@ actor ClaudeCodeQuotaFetcher {
                    errorType == "authentication_error" {
                     // Token expired or invalid - needs re-authentication
                     // Note: Anthropic OAuth tokens expire after ~1 hour and don't support refresh
-                    NSLog("[ClaudeQuota] Authentication error for \(email ?? "unknown")")
+                    Log.quota("Authentication error for \(email ?? "unknown")")
                     return .authenticationError
                 }
-                NSLog("[ClaudeQuota] API error: \(json)")
+                Log.quota("API error: \(json)")
                 return .otherError
             }
 
@@ -196,7 +196,7 @@ actor ClaudeCodeQuotaFetcher {
                 extraUsage: extraUsage
             ))
         } catch {
-            NSLog("[ClaudeQuota] Network error: \(error.localizedDescription)")
+            Log.quota("Network error: \(error.localizedDescription)")
             return .otherError
         }
     }
