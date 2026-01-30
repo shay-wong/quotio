@@ -449,4 +449,3 @@ nonisolated struct ConnectionTestResult: Sendable {
     let latencyMs: Int?
     let modelResponded: String?
 }
-

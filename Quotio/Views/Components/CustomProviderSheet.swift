@@ -8,12 +8,12 @@ import SwiftUI
 struct CustomProviderSheet: View {
     @Environment(QuotaViewModel.self) private var viewModel
     @Environment(\.dismiss) private var dismiss
-
+    
     let provider: CustomProvider?
     let onSave: (CustomProvider) -> Void
-
+    
     // MARK: - Form State
-
+    
     @State private var name: String = ""
     @State private var providerType: CustomProviderType = .openaiCompatibility
     @State private var baseURL: String = ""
@@ -22,7 +22,7 @@ struct CustomProviderSheet: View {
     @State private var models: [ModelMapping] = []
     @State private var headers: [CustomHeader] = []
     @State private var isEnabled: Bool = true
-
+    
     @State private var validationErrors: [String] = []
     @State private var showValidationAlert = false
 
@@ -42,13 +42,13 @@ struct CustomProviderSheet: View {
     private var isEditing: Bool {
         provider != nil
     }
-
+    
     var body: some View {
         VStack(spacing: 0) {
             headerView
-
+            
             Divider()
-
+            
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     basicInfoSection
@@ -61,14 +61,14 @@ struct CustomProviderSheet: View {
                     if providerType.supportsModelMapping {
                         modelMappingSection
                     }
-
+                    
                     enabledSection
                 }
                 .padding(20)
             }
-
+            
             Divider()
-
+            
             footerView
         }
         .frame(width: 600, height: 700)
@@ -139,28 +139,28 @@ struct CustomProviderSheet: View {
             }
         }
     }
-
+    
     // MARK: - Header
-
+    
     private var headerView: some View {
         HStack(spacing: 16) {
             Image(providerType.menuBarIconName)
                 .resizable()
                 .aspectRatio(contentMode: .fit)
                 .frame(width: 24, height: 24)
-
+            
             VStack(alignment: .leading, spacing: 2) {
                 Text(isEditing ? "customProviders.edit".localized() : "customProviders.add".localized())
                     .font(.headline)
-
+                
                 Text(providerType.localizedDescription)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
             }
-
+                
             Spacer()
-
+                
             Button {
                 dismiss()
             } label: {
@@ -172,28 +172,28 @@ struct CustomProviderSheet: View {
         }
         .padding(20)
     }
-
+    
     // MARK: - Basic Info Section
-
+    
     private var basicInfoSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("customProviders.basicInfo".localized())
                 .font(.headline)
-
+            
             VStack(alignment: .leading, spacing: 8) {
                 Text("customProviders.providerName".localized())
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-
+                
                 TextField("e.g., OpenRouter, Ollama Local", text: $name)
                     .textFieldStyle(.roundedBorder)
             }
-
+            
             VStack(alignment: .leading, spacing: 8) {
                 Text("customProviders.providerType".localized())
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-
+                
                 Picker("Type", selection: $providerType) {
                     ForEach(CustomProviderType.allCases) { type in
                         HStack {
@@ -214,24 +214,24 @@ struct CustomProviderSheet: View {
                     }
                 }
             }
-
+            
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Text("customProviders.baseURL".localized())
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-
+                    
                     if !providerType.requiresBaseURL, let defaultURL = providerType.defaultBaseURL {
                         Text("(default: \(defaultURL))")
                             .font(.caption)
                             .foregroundStyle(.tertiary)
                     }
                 }
-
+                
                 TextField(providerType.defaultBaseURL ?? "https://api.example.com", text: $baseURL)
                     .textFieldStyle(.roundedBorder)
             }
-
+            
             VStack(alignment: .leading, spacing: 8) {
                 Text("customProviders.prefix".localized())
                     .font(.subheadline)
@@ -249,17 +249,17 @@ struct CustomProviderSheet: View {
         .background(Color(.controlBackgroundColor).opacity(0.5))
         .cornerRadius(8)
     }
-
+    
     // MARK: - API Keys Section
-
+    
     private var apiKeysSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("customProviders.apiKeys".localized())
                     .font(.headline)
-
+                
                 Spacer()
-
+                
                 Button {
                     apiKeys.append(CustomAPIKeyEntry(apiKey: ""))
                 } label: {
@@ -268,7 +268,7 @@ struct CustomProviderSheet: View {
                 }
                 .buttonStyle(.sectionHeader)
             }
-
+            
             ForEach(Array(apiKeys.enumerated()), id: \.offset) { index, _ in
                 apiKeyRow(index: index)
             }
@@ -277,16 +277,16 @@ struct CustomProviderSheet: View {
         .background(Color(.controlBackgroundColor).opacity(0.5))
         .cornerRadius(8)
     }
-
+    
     private func apiKeyRow(index: Int) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(String(format: "customProviders.apiKeyIndex".localized(), index + 1))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-
+                
                 Spacer()
-
+                
                 if apiKeys.count > 1 {
                     Button {
                         apiKeys.remove(at: index)
@@ -297,13 +297,13 @@ struct CustomProviderSheet: View {
                     .buttonStyle(.rowActionDestructive)
                 }
             }
-
+            
             SecureField("customProviders.apiKeys".localized(), text: Binding(
                 get: { apiKeys[safe: index]?.apiKey ?? "" },
                 set: { if index < apiKeys.count { apiKeys[index].apiKey = $0 } }
             ))
             .textFieldStyle(.roundedBorder)
-
+            
             TextField("customProviders.proxyURL".localized(), text: Binding(
                 get: { apiKeys[safe: index]?.proxyURL ?? "" },
                 set: { if index < apiKeys.count { apiKeys[index].proxyURL = $0.isEmpty ? nil : $0 } }
@@ -315,23 +315,23 @@ struct CustomProviderSheet: View {
         .background(Color(.windowBackgroundColor))
         .cornerRadius(6)
     }
-
+    
     // MARK: - Model Mapping Section
-
+    
     private var modelMappingSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("customProviders.modelMapping".localized())
                         .font(.headline)
-
+                    
                     Text("customProviders.modelMappingDesc".localized())
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-
+                
                 Spacer()
-
+                
                 Button {
                     startFetchModels()
                 } label: {
@@ -363,7 +363,7 @@ struct CustomProviderSheet: View {
                 }
                 .buttonStyle(.sectionHeader)
             }
-
+            
             VStack(alignment: .leading, spacing: 8) {
                 TextField("customProviders.customFetchURL".localized(), text: $customFetchURL)
                     .textFieldStyle(.roundedBorder)
@@ -373,7 +373,7 @@ struct CustomProviderSheet: View {
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
             }
-
+            
             if models.isEmpty {
                 Text("customProviders.noMappings".localized())
                     .font(.caption)
@@ -389,7 +389,7 @@ struct CustomProviderSheet: View {
         .background(Color(.controlBackgroundColor).opacity(0.5))
         .cornerRadius(8)
     }
-
+    
     private func modelMappingRow(index: Int) -> some View {
         VStack(spacing: 8) {
             HStack(spacing: 12) {
@@ -398,16 +398,16 @@ struct CustomProviderSheet: View {
                     set: { if index < models.count { models[index].name = $0 } }
                 ))
                 .textFieldStyle(.roundedBorder)
-
+                
                 Image(systemName: "arrow.right")
                     .foregroundStyle(.secondary)
-
+                
                 TextField("customProviders.localAlias".localized(), text: Binding(
                     get: { models[safe: index]?.alias ?? "" },
                     set: { if index < models.count { models[index].alias = $0 } }
                 ))
                 .textFieldStyle(.roundedBorder)
-
+            
                 Button {
                     models.remove(at: index)
                 } label: {
@@ -416,42 +416,42 @@ struct CustomProviderSheet: View {
                 }
                 .buttonStyle(.rowActionDestructive)
             }
-
+            
             HStack(spacing: 8) {
                 Text("customProviders.thinkingBudget".localized())
                     .font(.caption)
                     .foregroundStyle(.secondary)
-
+                
                 TextField("customProviders.thinkingBudgetHint".localized(), text: Binding(
                     get: { models[safe: index]?.thinkingBudget ?? "" },
                     set: { if index < models.count { models[index].thinkingBudget = $0.isEmpty ? nil : $0 } }
                 ))
                 .textFieldStyle(.roundedBorder)
                 .frame(maxWidth: 200)
-
+                
                 Spacer()
             }
             .padding(.leading, 4)
         }
         .padding(.vertical, 4)
     }
-
+    
     // MARK: - Custom Headers Section
-
+    
     private var customHeadersSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("customProviders.customHeaders".localized())
                         .font(.headline)
-
+                    
                     Text("customProviders.customHeadersDesc".localized())
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-
+                
                 Spacer()
-
+                
                 Button {
                     headers.append(CustomHeader(key: "", value: ""))
                 } label: {
@@ -460,7 +460,7 @@ struct CustomProviderSheet: View {
                 }
                 .buttonStyle(.sectionHeader)
             }
-
+            
             if headers.isEmpty {
                 Text("customProviders.noHeaders".localized())
                     .font(.caption)
@@ -476,7 +476,7 @@ struct CustomProviderSheet: View {
         .background(Color(.controlBackgroundColor).opacity(0.5))
         .cornerRadius(8)
     }
-
+    
     private func customHeaderRow(index: Int) -> some View {
         HStack(spacing: 12) {
             TextField("customProviders.headerName".localized(), text: Binding(
@@ -484,16 +484,16 @@ struct CustomProviderSheet: View {
                 set: { if index < headers.count { headers[index].key = $0 } }
             ))
             .textFieldStyle(.roundedBorder)
-
+            
             Text(":")
                 .foregroundStyle(.secondary)
-
+            
             TextField("customProviders.headerValue".localized(), text: Binding(
                 get: { headers[safe: index]?.value ?? "" },
                 set: { if index < headers.count { headers[index].value = $0 } }
             ))
             .textFieldStyle(.roundedBorder)
-
+            
             Button {
                 headers.remove(at: index)
             } label: {
@@ -503,15 +503,15 @@ struct CustomProviderSheet: View {
             .buttonStyle(.rowActionDestructive)
         }
     }
-
+    
     // MARK: - Enabled Section
-
+    
     private var enabledSection: some View {
         HStack {
             Toggle("customProviders.enableProvider".localized(), isOn: $isEnabled)
-
+            
             Spacer()
-
+            
             if !isEnabled {
                 Text("customProviders.disabledNote".localized())
                     .font(.caption)
@@ -522,18 +522,18 @@ struct CustomProviderSheet: View {
         .background(Color(.controlBackgroundColor).opacity(0.5))
         .cornerRadius(8)
     }
-
+    
     // MARK: - Footer
-
+    
     private var footerView: some View {
         HStack {
             Button("action.cancel".localized()) {
                 dismiss()
             }
             .keyboardShortcut(.escape)
-
+            
             Spacer()
-
+            
             Button(isEditing ? "customProviders.saveChanges".localized() : "customProviders.addProvider".localized()) {
                 saveProvider()
             }
@@ -542,7 +542,7 @@ struct CustomProviderSheet: View {
         }
         .padding(20)
     }
-
+    
     // MARK: - Actions
 
     private func startFetchModels() {
@@ -633,7 +633,7 @@ struct CustomProviderSheet: View {
         isEnabled = provider.isEnabled
         customFetchURL = provider.baseURL
     }
-
+    
     private func saveProvider() {
         // Build provider
         let newProvider = CustomProvider(
@@ -651,10 +651,10 @@ struct CustomProviderSheet: View {
             createdAt: provider?.createdAt ?? Date(),
             updatedAt: Date()
         )
-
+        
         // Validate
         validationErrors = CustomProviderService.shared.validateProvider(newProvider)
-
+        
         if validationErrors.isEmpty {
             onSave(newProvider)
             dismiss()
@@ -677,7 +677,7 @@ private struct FetchModelsSelectionSheet: View {
         if selectedModels.count == models.count { return .all }
         return .partial
     }
-
+    
     var body: some View {
         VStack(spacing: 0) {
             HStack {
@@ -691,7 +691,7 @@ private struct FetchModelsSelectionSheet: View {
             .padding(20)
 
             Divider()
-
+            
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
@@ -705,10 +705,10 @@ private struct FetchModelsSelectionSheet: View {
                         Text("customProviders.modelTest.selectAll".localized())
                             .font(.caption)
                             .foregroundStyle(.secondary)
-
+                
                         Spacer()
                     }
-
+            
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(models, id: \.self) { model in
                             Toggle(isOn: binding(for: model)) {
@@ -724,7 +724,7 @@ private struct FetchModelsSelectionSheet: View {
                 }
                 .padding(20)
             }
-
+            
             Divider()
 
             HStack {
@@ -732,7 +732,7 @@ private struct FetchModelsSelectionSheet: View {
                     dismiss()
                 }
                 .keyboardShortcut(.escape)
-
+            
                 Spacer()
 
                 Button("customProviders.fetchModels.confirm".localized()) {

@@ -334,7 +334,7 @@ extension CustomProvider {
         if let prefix, !prefix.isEmpty {
             yaml += "    prefix: \"\(prefix)\"\n"
         }
-        
+            
         if !headers.isEmpty {
             yaml += "    headers:\n"
             for header in headers {
@@ -351,7 +351,7 @@ extension CustomProvider {
                 }
             }
         }
-        
+            
         if !models.isEmpty {
             yaml += "    models:\n"
             for model in models {
@@ -436,7 +436,7 @@ extension CustomProvider {
             if let prefix, !prefix.isEmpty {
                 yaml += "    prefix: \"\(prefix)\"\n"
             }
-
+            
             if let proxyURL = key.proxyURL, !proxyURL.isEmpty {
                 yaml += "    proxy-url: \"\(proxyURL)\"\n"
             }
@@ -456,7 +456,7 @@ extension CustomProvider {
             if let prefix, !prefix.isEmpty {
                 yaml += "    prefix: \"\(prefix)\"\n"
             }
-
+            
             if let proxyURL = key.proxyURL, !proxyURL.isEmpty {
                 yaml += "    proxy-url: \"\(proxyURL)\"\n"
             }
@@ -518,7 +518,7 @@ extension Array where Element == CustomProvider {
                 yaml += provider.toYAMLBlock()
             }
         }
-
+        
         return yaml
     }
 }
