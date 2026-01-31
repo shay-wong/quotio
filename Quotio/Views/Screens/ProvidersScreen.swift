@@ -26,6 +26,8 @@ struct ProvidersScreen: View {
     @State private var showAddProviderPopover = false
     @State private var switchingAccount: AccountRowData?
     @State private var configDifference: CustomProviderService.ConfigDifference?
+    @State private var showSyncError = false
+    @State private var syncErrorMessage = ""
     @AppStorage("configSyncMode") private var configSyncMode: String = ConfigSyncMode.askBeforeSync.rawValue
 
     private let modeManager = OperatingModeManager.shared
@@ -252,6 +254,11 @@ struct ProvidersScreen: View {
             )
             .environment(viewModel)
         }
+        .alert("providers.syncError.title".localized(), isPresented: $showSyncError) {
+            Button("action.ok".localized(), role: .cancel) {}
+        } message: {
+            Text(syncErrorMessage)
+        }
     }
     
     // MARK: - Toolbar
@@ -468,15 +475,24 @@ struct ProvidersScreen: View {
     private func syncCustomProvidersToConfig() {
         if viewModel.proxyManager.proxyStatus.running, let apiClient = viewModel.apiClient {
             Task {
-                // Silent failure - custom provider sync is non-critical
-                try? await customProviderService.syncToConfig(apiClient: apiClient)
+                do {
+                    try await customProviderService.syncToConfig(apiClient: apiClient)
+                } catch {
+                    await MainActor.run {
+                        syncErrorMessage = error.localizedDescription
+                        showSyncError = true
+                    }
+                }
             }
             return
         }
 
-        // Silent failure - custom provider sync is non-critical
-        // Config will be synced on next proxy start
-        try? customProviderService.syncToConfigFile(configPath: CLIProxyManager.shared.effectiveConfigPath)
+        do {
+            try customProviderService.syncToConfigFile(configPath: CLIProxyManager.shared.effectiveConfigPath)
+        } catch {
+            syncErrorMessage = error.localizedDescription
+            showSyncError = true
+        }
     }
     
     private func checkConfigSync() async {
