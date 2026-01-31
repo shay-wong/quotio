@@ -152,6 +152,7 @@ final class StatusBarMenuBuilder {
         let networkView = MenuNetworkInfoView(
             port: String(viewModel.proxyManager.port),
             isProxyRunning: viewModel.proxyManager.proxyStatus.running,
+            isProxyStarting: viewModel.proxyManager.isStarting,
             onProxyToggle: { [weak viewModel] in
                 Task { await viewModel?.toggleProxy() }
             },
@@ -457,6 +458,7 @@ private struct ProviderIconMono: View {
 private struct MenuNetworkInfoView: View {
     let port: String
     let isProxyRunning: Bool
+    let isProxyStarting: Bool
     let onProxyToggle: () -> Void
     let onCopyProxyURL: () -> Void
     let onTunnelToggle: () -> Void
@@ -469,6 +471,11 @@ private struct MenuNetworkInfoView: View {
 
     @State private var didCopyProxy = false
     @State private var didCopyTunnel = false
+    @State private var isToggling = false
+    
+    private var isLoading: Bool {
+        isToggling || isProxyStarting
+    }
 
     private enum CopyTarget {
         case proxy
@@ -505,12 +512,26 @@ private struct MenuNetworkInfoView: View {
 
                 Spacer()
 
-                Button(action: onProxyToggle) {
-                    Image(systemName: isProxyRunning ? "stop.fill" : "play.fill")
-                        .font(.system(size: 9))
-                        .foregroundStyle(isProxyRunning ? .red : .green)
+                if isLoading {
+                    ProgressView()
+                        .scaleEffect(0.6)
+                        .frame(width: 14, height: 14)
+                } else {
+                    Button {
+                        isToggling = true
+                        onProxyToggle()
+                        // Reset after a delay since menu rebuilds on state change
+                        Task {
+                            try? await Task.sleep(nanoseconds: 3_000_000_000)
+                            await MainActor.run { isToggling = false }
+                        }
+                    } label: {
+                        Image(systemName: isProxyRunning ? "stop.fill" : "play.fill")
+                            .font(.system(size: 9))
+                            .foregroundStyle(isProxyRunning ? .red : .green)
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
 
             // Tunnel Row (only show when proxy is running)
