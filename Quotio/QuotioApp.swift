@@ -396,6 +396,7 @@ struct ContentView: View {
     @Environment(QuotaViewModel.self) private var viewModel
     @AppStorage("loggingToFile") private var loggingToFile = true
     @State private var modeManager = OperatingModeManager.shared
+    @State private var isProxyToggling = false
     
     var body: some View {
         @Bindable var vm = viewModel
@@ -475,11 +476,15 @@ struct ContentView: View {
                 ToolbarItem {
                     if modeManager.isLocalProxyMode {
                         // Local proxy mode: proxy controls
-                        if viewModel.proxyManager.isStarting {
+                        if isProxyToggling || viewModel.proxyManager.isStarting {
                             SmallProgressView()
                         } else {
                             Button {
-                                Task { await viewModel.toggleProxy() }
+                                isProxyToggling = true
+                                Task {
+                                    await viewModel.toggleProxy()
+                                    isProxyToggling = false
+                                }
                             } label: {
                                 Image(systemName: viewModel.proxyManager.proxyStatus.running ? "stop.fill" : "play.fill")
                             }
@@ -518,6 +523,31 @@ struct ContentView: View {
             case .about:
                 AboutScreen()
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task {
+                await viewModel.checkConfigSync()
+            }
+        }
+        .sheet(item: $vm.configDifference) { difference in
+            ConfigSyncSheet(
+                difference: difference,
+                onSyncFromConfig: {
+                    Task {
+                        let configPath = CLIProxyManager.shared.effectiveConfigPath
+                        try? await CustomProviderService.shared.syncFromConfig(path: configPath)
+                        viewModel.configDifference = nil
+                    }
+                },
+                onSyncFromCache: {
+                    Task {
+                        if let client = viewModel.apiClient {
+                            try? await CustomProviderService.shared.syncToConfig(apiClient: client)
+                        }
+                        viewModel.configDifference = nil
+                    }
+                }
+            )
         }
     }
 }

@@ -55,8 +55,12 @@ final class QuotaViewModel {
     var isLoading = false
     var isLoadingQuotas = false
     var isAutoStartingProxy = false
+    var isInitializing = true
     var errorMessage: String?
     var oauthState: OAuthState?
+    
+    /// Config difference for sync sheet (shown globally when config file changes)
+    var configDifference: CustomProviderService.ConfigDifference?
 
     /// Notification name for quota data updates (used for menu bar refresh)
     static let quotaDataDidChangeNotification = Notification.Name("QuotaViewModel.quotaDataDidChange")
@@ -218,6 +222,8 @@ final class QuotaViewModel {
     // MARK: - Mode-Aware Initialization
     
     func initialize() async {
+        defer { isInitializing = false }
+        
         if modeManager.isRemoteProxyMode {
             await initializeRemoteMode()
         } else if modeManager.isMonitorMode {
@@ -1834,6 +1840,40 @@ final class QuotaViewModel {
             return "\(user)@\(domain)"
         }
         return String(key.prefix(6))
+    }
+    
+    // MARK: - Config Sync
+    
+    @ObservationIgnored private let customProviderService = CustomProviderService.shared
+    
+    func checkConfigSync() async {
+        guard modeManager.isLocalProxyMode else { return }
+        guard proxyManager.proxyStatus.running else { return }
+        
+        let configPath = proxyManager.effectiveConfigPath
+        
+        do {
+            let difference = try await customProviderService.compareWithConfig(path: configPath)
+            
+            Log.proxy("ConfigSync comparison: onlyInConfig=\(difference.onlyInConfig.count), onlyInCache=\(difference.onlyInCache.count), different=\(difference.different.count)")
+            
+            guard difference.hasDifferences else { return }
+            
+            let mode = ConfigSyncMode(rawValue: UserDefaults.standard.string(forKey: "configSyncMode") ?? "") ?? .askBeforeSync
+            
+            switch mode {
+            case .askBeforeSync:
+                configDifference = difference
+            case .syncFromConfig:
+                try? await customProviderService.syncFromConfig(path: configPath)
+            case .syncFromCache:
+                if let client = apiClient {
+                    try? await customProviderService.syncToConfig(apiClient: client)
+                }
+            }
+        } catch {
+            Log.error("ConfigSync error: \(error.localizedDescription)")
+        }
     }
 }
 
