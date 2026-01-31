@@ -375,7 +375,16 @@ struct DashboardScreen: View {
     
     private var quotaStatusSection: some View {
         GroupBox {
-            if viewModel.providerQuotas.isEmpty {
+            if viewModel.isInitializing {
+                VStack(spacing: 12) {
+                    ProgressView()
+                    Text("dashboard.loading".localized())
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 20)
+            } else if viewModel.providerQuotas.isEmpty {
                 VStack(spacing: 12) {
                     Image(systemName: "chart.bar.xaxis")
                         .font(.largeTitle)
@@ -420,7 +429,16 @@ struct DashboardScreen: View {
     
     private var trackedAccountsSection: some View {
         GroupBox {
-            if viewModel.directAuthFiles.isEmpty {
+            if viewModel.isInitializing {
+                VStack(spacing: 12) {
+                    ProgressView()
+                    Text("dashboard.loading".localized())
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 20)
+            } else if viewModel.directAuthFiles.isEmpty {
                 VStack(spacing: 12) {
                     Image(systemName: "person.crop.circle.badge.questionmark")
                         .font(.largeTitle)
