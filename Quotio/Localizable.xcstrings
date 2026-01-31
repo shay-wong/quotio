@@ -180,6 +180,9 @@
         }
       }
     },
+    "=" : {
+
+    },
     "0.0.0.0 (All Interfaces)" : {
 
     },
@@ -2907,6 +2910,9 @@
         }
       }
     },
+    "Authorization" : {
+
+    },
     "Available" : {
       "comment" : "A status label indicating that a service is currently available.",
       "localizations" : {
@@ -4191,6 +4197,52 @@
         }
       }
     },
+    "customProviders.modelTest.auth" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auth"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auth"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Xác thực"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "认证"
+          }
+        }
+      }
+    },
+    "customProviders.modelTest.body" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Body"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正文"
+          }
+        }
+      }
+    },
     "customProviders.modelTest.clearSelection" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -4210,6 +4262,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "取消全选"
+          }
+        }
+      }
+    },
+    "customProviders.modelTest.copyCurl" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy cURL"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "复制 cURL"
           }
         }
       }
@@ -4605,6 +4674,23 @@
         }
       }
     },
+    "customProviders.modelTest.headers" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Headers"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "头部"
+          }
+        }
+      }
+    },
     "customProviders.modelTest.loading" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -4772,19 +4858,71 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Test Prompt"
+            "value" : "Prompt"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prompt"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Prompt kiem thu"
+            "value" : "Prompt"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "测试 Prompt"
+            "value" : "提示词"
+          }
+        }
+      }
+    },
+    "customProviders.modelTest.query" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Query"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Requête"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Truy vấn"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查询参数"
+          }
+        }
+      }
+    },
+    "customProviders.modelTest.raw" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Raw"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原始"
           }
         }
       }
@@ -5061,6 +5199,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "例如 1.0"
+          }
+        }
+      }
+    },
+    "customProviders.modelTest.testURL" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Test URL"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "测试地址"
+          }
+        }
+      }
+    },
+    "customProviders.modelTest.testURLHint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leave empty to use default"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "留空使用默认地址"
           }
         }
       }
@@ -10273,6 +10445,35 @@
         }
       }
     },
+    "menubar.hideAccounts" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide accounts"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masquer les comptes"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ẩn tài khoản"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隐藏账户"
+          }
+        }
+      }
+    },
     "menubar.hideFromMenuBar" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -10559,35 +10760,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在菜单栏显示"
-          }
-        }
-      }
-    },
-    "menubar.hideAccounts" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hide accounts"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Masquer les comptes"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ẩn tài khoản"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "隐藏账户"
           }
         }
       }
@@ -11229,6 +11401,15 @@
           }
         }
       }
+    },
+    "No Authorization header" : {
+
+    },
+    "No headers" : {
+
+    },
+    "No query parameters" : {
+
     },
     "notification.cooling.body" : {
       "extractionState" : "stale",
@@ -13789,6 +13970,23 @@
         }
       }
     },
+    "providers.syncError.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sync Failed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同步失败"
+          }
+        }
+      }
+    },
     "providers.yourAccounts" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -15840,6 +16038,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "自定义配置路径"
+          }
+        }
+      }
+    },
+    "settings.configSync.externalChange.message" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The configuration file has been modified externally. You may need to restart the proxy for changes to take effect."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "配置文件已被外部修改。您可能需要重启代理以使更改生效。"
+          }
+        }
+      }
+    },
+    "settings.configSync.externalChange.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Configuration Changed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "配置已变更"
           }
         }
       }
