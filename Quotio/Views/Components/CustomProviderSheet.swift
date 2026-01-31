@@ -671,10 +671,20 @@ private struct FetchModelsSelectionSheet: View {
     let models: [String]
     @Binding var selectedModels: Set<String>
     let onConfirm: ([String]) -> Void
+    
+    @State private var searchText = ""
+
+    private var filteredModels: [String] {
+        if searchText.isEmpty {
+            return models
+        }
+        return models.filter { $0.localizedCaseInsensitiveContains(searchText) }
+    }
 
     private var selectionState: ModelSelectionState {
-        if selectedModels.isEmpty { return .none }
-        if selectedModels.count == models.count { return .all }
+        let visibleSelected = filteredModels.filter { selectedModels.contains($0) }
+        if visibleSelected.isEmpty { return .none }
+        if visibleSelected.count == filteredModels.count { return .all }
         return .partial
     }
     
@@ -692,25 +702,57 @@ private struct FetchModelsSelectionSheet: View {
 
             Divider()
             
+            HStack {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(.secondary)
+                TextField("fallback.searchModels".localized(), text: $searchText)
+                    .textFieldStyle(.plain)
+                if !searchText.isEmpty {
+                    Button {
+                        searchText = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(8)
+            .background(Color(.controlBackgroundColor))
+            .cornerRadius(6)
+            .padding(.horizontal, 20)
+            .padding(.top, 12)
+            
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
                         Button {
                             toggleSelection()
                         } label: {
-                            Image(systemName: selectionState.iconName)
+                            HStack(spacing: 6) {
+                                Image(systemName: selectionState.iconName)
+                                Text("customProviders.modelTest.selectAll".localized())
+                                    .font(.caption)
+                            }
+                            .foregroundStyle(.secondary)
+                            .padding(.vertical, 4)
+                            .padding(.trailing, 8)
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-
-                        Text("customProviders.modelTest.selectAll".localized())
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        .focusable(false)
                 
                         Spacer()
+                        
+                        if !selectedModels.isEmpty {
+                            Text("\(selectedModels.count) " + "fallback.selected".localized())
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     }
             
                     VStack(alignment: .leading, spacing: 8) {
-                        ForEach(models, id: \.self) { model in
+                        ForEach(filteredModels, id: \.self) { model in
                             Toggle(isOn: binding(for: model)) {
                                 Text(model)
                                     .font(.system(.caption, design: .monospaced))
@@ -756,9 +798,9 @@ private struct FetchModelsSelectionSheet: View {
     private func toggleSelection() {
         switch selectionState {
         case .all:
-            selectedModels.removeAll()
+            filteredModels.forEach { selectedModels.remove($0) }
         case .none, .partial:
-            selectedModels = Set(models)
+            filteredModels.forEach { selectedModels.insert($0) }
         }
     }
 
