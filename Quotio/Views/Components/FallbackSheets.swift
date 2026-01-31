@@ -255,19 +255,22 @@ struct AddFallbackEntrySheet: View {
                             Button {
                                 toggleSelectAll()
                             } label: {
-                                Image(systemName: selectionState.iconName)
+                                HStack(spacing: 6) {
+                                    Image(systemName: selectionState.iconName)
+                                    Text("fallback.selectAll".localized())
+                                        .font(.caption)
+                                    if !selectedModelIds.isEmpty {
+                                        Text("(\(selectedModelIds.count))")
+                                            .font(.caption)
+                                    }
+                                }
+                                .foregroundStyle(.secondary)
+                                .padding(.vertical, 4)
+                                .padding(.trailing, 8)
+                                .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-
-                            Text("fallback.selectAll".localized())
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-
-                            if !selectedModelIds.isEmpty {
-                                Text("(\(selectedModelIds.count))")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
+                            .focusable(false)
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 8)
@@ -416,20 +419,35 @@ struct EditVirtualModelSheet: View {
                     Button {
                         toggleSelectAll()
                     } label: {
-                        Image(systemName: selectionState.iconName)
+                        HStack(spacing: 6) {
+                            Image(systemName: selectionState.iconName)
+                            Text("fallback.selectAll".localized())
+                                .font(.caption)
+                        }
+                        .foregroundStyle(.secondary)
+                        .padding(.vertical, 4)
+                        .padding(.trailing, 8)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-
-                    Text("fallback.selectAll".localized())
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    .focusable(false)
 
                     Spacer()
 
                     if !selectedEntryIds.isEmpty {
-                        Text("\(selectedEntryIds.count) " + "fallback.selected".localized())
+                        Button(role: .destructive) {
+                            onDeleteEntries(selectedEntryIds)
+                            selectedEntryIds.removeAll()
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "trash")
+                                Text("\(selectedEntryIds.count)")
+                            }
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.red)
+                        .controlSize(.small)
                     }
                 }
                 .padding(.horizontal, 16)
@@ -517,16 +535,6 @@ struct EditVirtualModelSheet: View {
                     onDismiss()
                 }
                 .buttonStyle(.bordered)
-
-                Button(role: .destructive) {
-                    onDeleteEntries(selectedEntryIds)
-                    selectedEntryIds.removeAll()
-                } label: {
-                    Label("fallback.deleteSelected".localized(), systemImage: "trash")
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(.red)
-                .disabled(selectedEntryIds.isEmpty)
             }
             .padding(20)
         }
