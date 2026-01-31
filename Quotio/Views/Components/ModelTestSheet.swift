@@ -16,7 +16,8 @@ struct ModelTestSheet: View {
     let headers: [CustomHeader]
     let apiClient: ManagementAPIClient?
 
-    @State private var prompt = "What is 2 + 2? Answer in one sentence."
+    @State private var prompt = "2+2"
+    @State private var customTestURL = ""
     @State private var temperature = ""
     @State private var maxTokens = ""
     @State private var stream = false
@@ -67,6 +68,9 @@ struct ModelTestSheet: View {
             if selectedModels.isEmpty {
                 selectedModels = Set(models)
             }
+            if customTestURL.isEmpty {
+                customTestURL = computeDefaultTestURL()
+            }
         }
         .onChange(of: models) { _, newValue in
             if results.map(\.model) != newValue {
@@ -116,8 +120,47 @@ struct ModelTestSheet: View {
     }
 
     private var advancedSection: some View {
-        DisclosureGroup("customProviders.modelTest.advanced".localized(), isExpanded: $showAdvanced) {
-            VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    showAdvanced.toggle()
+                }
+            } label: {
+                HStack {
+                    Text("customProviders.modelTest.advanced".localized())
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .rotationEffect(.degrees(showAdvanced ? 90 : 0))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(16)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            
+            if showAdvanced {
+                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("customProviders.modelTest.testURL".localized())
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        TextField("customProviders.modelTest.testURLHint".localized(), text: $customTestURL)
+                            .textFieldStyle(.roundedBorder)
+                        
+                        Picker("", selection: Binding(
+                            get: { detectEndpointType(customTestURL) },
+                            set: { applyEndpointType($0) }
+                        )) {
+                            ForEach(TestEndpointType.allCases, id: \.self) { type in
+                                Text(type.label).tag(type)
+                            }
+                        }
+                        .labelsHidden()
+                        .frame(width: 160)
+                    }
+                }
+
                 HStack(spacing: 16) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("customProviders.modelTest.temperature".localized())
@@ -137,8 +180,14 @@ struct ModelTestSheet: View {
                             .frame(width: 120)
                     }
 
-                    Toggle("customProviders.modelTest.stream".localized(), isOn: $stream)
-                        .toggleStyle(.switch)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("customProviders.modelTest.stream".localized())
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Toggle("", isOn: $stream)
+                            .toggleStyle(.switch)
+                            .labelsHidden()
+                    }
 
                     Spacer()
                 }
@@ -167,11 +216,12 @@ struct ModelTestSheet: View {
                         .cornerRadius(8)
                 }
             }
+            .padding(.horizontal, 16)
             .padding(.top, 8)
+            .padding(.bottom, 16)
         }
-        .disclosureGroupStyle(.automatic)
-        .font(.subheadline)
-        .padding(16)
+    }
+    .font(.subheadline)
         .background(Color(.controlBackgroundColor).opacity(0.5))
         .cornerRadius(8)
     }
@@ -234,13 +284,21 @@ struct ModelTestSheet: View {
             Button {
                 toggleSelectAll()
             } label: {
-                Image(systemName: selectAllState.iconName)
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    Image(systemName: selectAllState.iconName)
+                    Text("customProviders.modelTest.selectAll".localized())
+                        .font(.caption)
+                }
+                .foregroundStyle(.secondary)
+                .padding(.vertical, 4)
+                .padding(.trailing, 8)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("customProviders.modelTest.selectAll".localized())
-            .frame(width: 24, alignment: .leading)
+            .focusable(false)
 
+            Spacer()
+            
             Text("customProviders.modelTest.modelId".localized())
                 .frame(maxWidth: .infinity, alignment: .leading)
             Text("customProviders.modelTest.status".localized())
@@ -319,15 +377,55 @@ struct ModelTestSheet: View {
         .padding(20)
     }
 
+    private func computeDefaultTestURL() -> String {
+        let testModel = models.first ?? ""
+        let modelLowercased = testModel.lowercased()
+        let isClaudeModel = modelLowercased.contains("claude") || modelLowercased.contains("anthropic")
+        
+        var sanitized = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        if sanitized.hasSuffix("/") {
+            sanitized = String(sanitized.dropLast())
+        }
+        
+        // Check if baseURL already ends with /v1
+        let hasV1Suffix = sanitized.hasSuffix("/v1")
+        
+        if providerType == .claudeCompatibility || isClaudeModel {
+            return hasV1Suffix ? sanitized + "/messages" : sanitized + "/v1/messages"
+        } else {
+            return hasV1Suffix ? sanitized + "/chat/completions" : sanitized + "/v1/chat/completions"
+        }
+    }
+    
+    private func detectEndpointType(_ url: String) -> TestEndpointType {
+        let lowercased = url.lowercased()
+        if lowercased.contains("/messages") {
+            return .messages
+        }
+        return .chatCompletions
+    }
+    
+    private func applyEndpointType(_ type: TestEndpointType) {
+        var sanitized = customTestURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        
+        for endpoint in TestEndpointType.allCases {
+            if let range = sanitized.range(of: endpoint.rawValue, options: .caseInsensitive) {
+                sanitized.removeSubrange(range)
+                break
+            }
+        }
+        
+        if sanitized.hasSuffix("/") {
+            sanitized = String(sanitized.dropLast())
+        }
+        
+        customTestURL = sanitized + type.rawValue
+    }
+
     private func startTests() {
         let trimmedPrompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedPrompt.isEmpty else {
             errorMessage = "customProviders.modelTest.errorPrompt".localized()
-            return
-        }
-
-        if providerName.lowercased().contains("wong") {
-            errorMessage = "customProviders.modelTest.errorProviderNotAllowed".localized()
             return
         }
 
@@ -380,7 +478,7 @@ struct ModelTestSheet: View {
         results = results.map {
             selectedModels.contains($0.model)
                 ? ModelTestResult.pending(model: $0.model).loading()
-                : ModelTestResult.pending(model: $0.model)
+                : $0
         }
 
         Task {
@@ -398,7 +496,8 @@ struct ModelTestSheet: View {
                     stream: stream,
                     baseHeaders: headers,
                     extraHeaders: extraHeaders,
-                    bodyOverrides: extraBody
+                    bodyOverrides: extraBody,
+                    customTestURL: customTestURL
                 )
 
                 await MainActor.run {
@@ -528,6 +627,20 @@ private enum ModelTestStatus {
     case error
 }
 
+private enum TestEndpointType: String, CaseIterable {
+    case chatCompletions = "/v1/chat/completions"
+    case messages = "/v1/messages"
+    case responses = "/v1/responses"
+    
+    var label: String {
+        switch self {
+        case .chatCompletions: return "OpenAI Chat"
+        case .messages: return "Anthropic Messages"
+        case .responses: return "OpenAI Responses"
+        }
+    }
+}
+
 private enum ModelSelectionState {
     case all
     case none
@@ -561,14 +674,15 @@ private struct ModelTestService {
         stream: Bool,
         baseHeaders: [CustomHeader],
         extraHeaders: [String: String],
-        bodyOverrides: [String: Any]
+        bodyOverrides: [String: Any],
+        customTestURL: String
     ) async -> ModelTestResult {
         Log.model("testModel: starting test for model '\(model)'")
         Log.model("testModel: baseURL=\(baseURL), apiKey=\(apiKey.prefix(8))..., providerType=\(providerType)")
         
         let start = Date()
         do {
-            guard let target = buildRequestTarget(baseURL: baseURL, model: model, apiKey: apiKey) else {
+            guard let target = buildRequestTarget(baseURL: baseURL, model: model, apiKey: apiKey, customURL: customTestURL) else {
                 Log.error("testModel: FAILED - invalid URL for model '\(model)'")
                 return ModelTestResult(
                     model: model,
@@ -762,8 +876,11 @@ private struct ModelTestService {
         }
     }
 
-    private func buildRequestTarget(baseURL: String, model: String, apiKey: String) -> ModelTestTarget? {
-        let trimmed = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+    private func buildRequestTarget(baseURL: String, model: String, apiKey: String, customURL: String) -> ModelTestTarget? {
+        let effectiveURL = customURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? baseURL
+            : customURL
+        let trimmed = effectiveURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
 
         let lowercased = trimmed.lowercased()
@@ -778,15 +895,13 @@ private struct ModelTestService {
         }
 
         let protocolType: ModelTestProtocol
-        if providerType == .openaiCompatibility {
-            protocolType = .openAIChat
-        } else if providerType == .claudeCompatibility {
+        let modelLowercased = model.lowercased()
+        let isClaudeModel = modelLowercased.contains("claude") || modelLowercased.contains("anthropic")
+        
+        if providerType == .claudeCompatibility || isClaudeModel {
             protocolType = .anthropicMessages
         } else {
-            let modelLowercased = model.lowercased()
-            protocolType = (modelLowercased.contains("claude") || modelLowercased.contains("anthropic"))
-                ? .anthropicMessages
-                : .openAIChat
+            protocolType = .openAIChat
         }
 
         let sanitized = normalizedBaseURL(trimmed)
@@ -882,6 +997,9 @@ private struct ModelTestTarget {
 private struct ModelTestDetailSheet: View {
     @Environment(\.dismiss) private var dismiss
     let detail: ModelTestResult
+    
+    @State private var requestSubTab = 0
+    @State private var responseSubTab = 1
 
     var body: some View {
         VStack(spacing: 0) {
@@ -898,52 +1016,311 @@ private struct ModelTestDetailSheet: View {
             Divider()
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    Text("customProviders.modelTest.request".localized())
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-
-                    TextEditor(text: .constant(prettyJSONString(from: requestPayload)))
-                        .font(.system(.caption, design: .monospaced))
-                        .frame(minHeight: 200)
-                        .padding(8)
-                        .background(Color(.controlBackgroundColor))
-                        .cornerRadius(8)
-                        .disabled(true)
-
-                    Text("customProviders.modelTest.response".localized())
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-
-                    TextEditor(text: .constant(prettyJSONString(from: responsePayload)))
-                        .font(.system(.caption, design: .monospaced))
-                        .frame(minHeight: 240)
-                        .padding(8)
-                        .background(Color(.controlBackgroundColor))
-                        .cornerRadius(8)
-                        .disabled(true)
+                VStack(spacing: 16) {
+                    requestSection
+                    responseSection
                 }
-                .padding(20)
+                .padding(16)
             }
         }
-        .frame(width: 760, height: 700)
+        .frame(width: 800, height: 700)
     }
-
-    private var requestPayload: [String: Any] {
-        detail.requestPayload
-    }
-
-    private var responsePayload: [String: Any] {
-        var payload: [String: Any] = [
-            "headers": detail.responseHeaders ?? [:]
-        ]
-        if let body = detail.responseBody,
-           let json = parseJSON(body) {
-            payload["body"] = json
-        } else {
-            payload["body"] = detail.responseBody ?? ""
+    
+    private var requestSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Text("customProviders.modelTest.request".localized())
+                    .font(.subheadline.weight(.medium))
+                
+                tabButton("customProviders.modelTest.headers".localized(), tag: 0, selection: $requestSubTab)
+                tabButton("customProviders.modelTest.query".localized(), tag: 1, selection: $requestSubTab)
+                tabButton("customProviders.modelTest.body".localized(), tag: 2, selection: $requestSubTab)
+                tabButton("customProviders.modelTest.auth".localized(), tag: 3, selection: $requestSubTab)
+                tabButton("customProviders.modelTest.raw".localized(), tag: 4, selection: $requestSubTab)
+                
+                Spacer()
+                
+                Button {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(curlCommand, forType: .string)
+                } label: {
+                    Image(systemName: "doc.on.doc")
+                }
+                .buttonStyle(.borderless)
+                .help("customProviders.modelTest.copyCurl".localized())
+            }
+            .padding(.bottom, 8)
+            
+            requestContentView
+                .frame(minHeight: 200)
+                .background(Color(.controlBackgroundColor).opacity(0.5))
+                .cornerRadius(8)
         }
-        return payload
+    }
+    
+    private var requestContentView: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                switch requestSubTab {
+                case 0:
+                    headersView(headers: requestHeaders)
+                case 1:
+                    queryParamsView
+                case 2:
+                    jsonView(content: requestBodyJSON)
+                case 3:
+                    authView
+                default:
+                    jsonView(content: requestRawHTTP)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+        }
+    }
+    
+    private var responseSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Text("customProviders.modelTest.response".localized())
+                    .font(.subheadline.weight(.medium))
+                
+                tabButton("customProviders.modelTest.headers".localized(), tag: 0, selection: $responseSubTab)
+                tabButton("customProviders.modelTest.body".localized(), tag: 1, selection: $responseSubTab)
+                tabButton("customProviders.modelTest.raw".localized(), tag: 2, selection: $responseSubTab)
+                
+                Spacer()
+            }
+            .padding(.bottom, 8)
+            
+            responseContentView
+                .frame(minHeight: 200)
+                .background(Color(.controlBackgroundColor).opacity(0.5))
+                .cornerRadius(8)
+        }
+    }
+    
+    private var responseContentView: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                switch responseSubTab {
+                case 0:
+                    headersView(headers: responseHeaders)
+                case 1:
+                    jsonView(content: responseBodyJSON)
+                default:
+                    jsonView(content: responseRawJSON)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+        }
+    }
+    
+    private func tabButton(_ title: String, tag: Int, selection: Binding<Int>) -> some View {
+        Button {
+            selection.wrappedValue = tag
+        } label: {
+            Text(title)
+                .font(.subheadline)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(selection.wrappedValue == tag ? Color.accentColor.opacity(0.15) : Color.clear)
+                .foregroundColor(selection.wrappedValue == tag ? .accentColor : .secondary)
+                .cornerRadius(6)
+        }
+        .buttonStyle(.plain)
+    }
+    
+    private func headersView(headers: [(String, String)]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(headers, id: \.0) { key, value in
+                HStack(alignment: .top, spacing: 8) {
+                    Text(key)
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundColor(.accentColor)
+                        .textSelection(.enabled)
+                    Text(":")
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundColor(.secondary)
+                    Text(value)
+                        .font(.system(.caption, design: .monospaced))
+                        .textSelection(.enabled)
+                        .lineLimit(nil)
+                }
+            }
+            if headers.isEmpty {
+                Text("No headers")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+        }
+    }
+    
+    private var queryParamsView: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let urlString = detail.requestPayload["url"] as? String,
+               let url = URL(string: urlString),
+               let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+               let items = components.queryItems,
+               !items.isEmpty {
+                ForEach(items, id: \.name) { item in
+                    HStack(alignment: .top, spacing: 8) {
+                        Text(item.name)
+                            .font(.system(.caption, design: .monospaced))
+                            .foregroundColor(.accentColor)
+                            .textSelection(.enabled)
+                        Text("=")
+                            .font(.system(.caption, design: .monospaced))
+                            .foregroundColor(.secondary)
+                        Text(item.value ?? "")
+                            .font(.system(.caption, design: .monospaced))
+                            .textSelection(.enabled)
+                            .lineLimit(nil)
+                    }
+                }
+            } else {
+                Text("No query parameters")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+        }
+    }
+
+    private var authView: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let headers = detail.requestPayload["headers"] as? [String: String],
+               let auth = headers["Authorization"] {
+                HStack(alignment: .top, spacing: 8) {
+                    Text("Authorization")
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundColor(.accentColor)
+                        .textSelection(.enabled)
+                    Text(":")
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundColor(.secondary)
+                    Text(auth)
+                        .font(.system(.caption, design: .monospaced))
+                        .textSelection(.enabled)
+                        .lineLimit(nil)
+                }
+            } else {
+                Text("No Authorization header")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+        }
+    }
+    
+    private func jsonView(content: String) -> some View {
+        ScrollView(.horizontal, showsIndicators: true) {
+            Text(content)
+                .font(.system(.caption, design: .monospaced))
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+    
+    private var requestHeaders: [(String, String)] {
+        guard let headers = detail.requestPayload["headers"] as? [String: String] else { return [] }
+        return headers.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
+    }
+    
+    private var requestBodyJSON: String {
+        guard let body = detail.requestPayload["body"] else { return "{}" }
+        return prettyJSONString(from: body)
+    }
+    
+    private var requestRawHTTP: String {
+        guard let urlString = detail.requestPayload["url"] as? String,
+              let url = URL(string: urlString),
+              let headers = detail.requestPayload["headers"] as? [String: String] else {
+            return ""
+        }
+        
+        var lines: [String] = []
+        
+        let path = url.path.isEmpty ? "/" : url.path
+        let query = url.query.map { "?\($0)" } ?? ""
+        lines.append("POST \(path)\(query) HTTP/1.1")
+        
+        if let host = url.host {
+            lines.append("Host: \(host)")
+        }
+        
+        for (key, value) in headers.sorted(by: { $0.key < $1.key }) {
+            if key.lowercased() != "host" {
+               lines.append("\(key): \(value)")
+            }
+        }
+        
+        lines.append("")
+        
+        if let body = detail.requestPayload["body"] {
+             lines.append(prettyJSONString(from: body))
+        }
+        
+        return lines.joined(separator: "\n")
+    }
+    
+    private var responseHeaders: [(String, String)] {
+        guard let headers = detail.responseHeaders else { return [] }
+        return headers.sorted { $0.key < $1.key }.map { ($0.key, String(describing: $0.value)) }
+    }
+    
+    private var responseBodyJSON: String {
+        guard let body = detail.responseBody else { return "{}" }
+        if let json = parseJSON(body) {
+            return prettyJSONString(from: json)
+        }
+        return body
+    }
+    
+    private var responseRawJSON: String {
+        var lines: [String] = []
+        
+        if let statusCode = detail.responseHeaders?["statusCode"] as? Int {
+            lines.append("HTTP/1.1 \(statusCode) OK")
+        } else {
+            lines.append("HTTP/1.1 200 OK")
+        }
+        
+        if let headers = detail.responseHeaders {
+            for (key, value) in headers.sorted(by: { $0.key < $1.key }) {
+                if key != "statusCode" {
+                    lines.append("\(key): \(value)")
+                }
+            }
+        }
+        
+        lines.append("")
+        
+        if let body = detail.responseBody {
+            lines.append(body)
+        }
+        
+        return lines.joined(separator: "\n")
+    }
+
+    private var curlCommand: String {
+        guard let url = detail.requestPayload["url"] as? String,
+              let headers = detail.requestPayload["headers"] as? [String: String],
+              let body = detail.requestPayload["body"] else {
+            return "curl"
+        }
+        
+        var parts = ["curl -X POST"]
+        parts.append("'\(url)'")
+        
+        for (key, value) in headers.sorted(by: { $0.key < $1.key }) {
+            let escapedValue = value.replacingOccurrences(of: "'", with: "'\\''")
+            parts.append("-H '\(key): \(escapedValue)'")
+        }
+        
+        let jsonBody = prettyJSONString(from: body).replacingOccurrences(of: "'", with: "'\\''")
+        parts.append("-d '\(jsonBody)'")
+        
+        return parts.joined(separator: " \\\n  ")
     }
 
     private func prettyJSONString(from value: Any) -> String {
