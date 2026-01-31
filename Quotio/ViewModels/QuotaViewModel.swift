@@ -62,9 +62,19 @@ final class QuotaViewModel {
     
     /// Config difference for sync sheet (shown globally when config file changes)
     var configDifference: CustomProviderService.ConfigDifference?
+    
+    /// Port conflict for resolution sheet
+    var portConflict: PortConflict?
+    
+    /// External instance for resolution sheet
+    var externalInstance: DiscoveredInstance?
 
     /// Notification name for quota data updates (used for menu bar refresh)
     static let quotaDataDidChangeNotification = Notification.Name("QuotaViewModel.quotaDataDidChange")
+    
+    /// Notification name for port conflict requiring user interaction (opens main window)
+    /// The notification's userInfo contains ["conflict": PortConflict]
+    static let portConflictDidOccurNotification = Notification.Name("QuotaViewModel.portConflictDidOccur")
     
     /// Direct auth files for quota-only mode
     var directAuthFiles: [DirectAuthFile] = []
@@ -241,31 +251,37 @@ final class QuotaViewModel {
         let autoStartProxy = UserDefaults.standard.bool(forKey: "autoStartProxy")
         let shouldStartProxy = autoStartProxy && proxyManager.isBinaryInstalled
         
-        // Always refresh quotas directly first (works without proxy)
-        async let quotaRefresh: () = refreshQuotasUnified()
+        var proxyReady = false
         
-        async let proxyReady: Bool = {
-            if await proxyManager.attachIfRunning() {
-                return true
-            }
-            if shouldStartProxy {
-                do {
-                    try await proxyManager.start()
-                    return true
-                } catch {
-                    Log.error("Failed to start proxy: \(error.localizedDescription)")
-                    await MainActor.run {
-                        self.errorMessage = error.localizedDescription
-                    }
-                    return false
+        if await proxyManager.attachIfRunning() {
+            proxyReady = true
+        } else if shouldStartProxy {
+            do {
+                try await proxyManager.start()
+                proxyReady = true
+            } catch let proxyError as ProxyError {
+                if let conflict = proxyError.portConflict {
+                    portConflict = conflict
+                    NotificationCenter.default.post(
+                        name: Self.portConflictDidOccurNotification,
+                        object: nil,
+                        userInfo: ["conflict": conflict]
+                    )
+                    return
+                } else {
+                    Log.error("Failed to start proxy: \(proxyError.localizedDescription)")
+                    errorMessage = proxyError.localizedDescription
                 }
+            } catch {
+                Log.error("Failed to start proxy: \(error.localizedDescription)")
+                errorMessage = error.localizedDescription
             }
-            return false
-        }()
+        }
         
-        let (_, isProxyRunning) = await (quotaRefresh, proxyReady)
+        async let quotaRefresh: () = refreshQuotasUnified()
+        await quotaRefresh
         
-        if isProxyRunning {
+        if proxyReady {
             setupAPIClient()
             startAutoRefresh()
             restartWarmupScheduler()
@@ -276,12 +292,10 @@ final class QuotaViewModel {
                 await runWarmupCycle()
             }
             
-            // Check for proxy upgrade (non-blocking, fire-and-forget)
             Task {
                 await checkForProxyUpgrade()
             }
         } else {
-            // If not auto-starting proxy, start quota auto-refresh
             startQuotaAutoRefreshWithoutProxy()
         }
     }
@@ -1009,8 +1023,64 @@ final class QuotaViewModel {
             if autoStartTunnel && tunnelManager.installation.isInstalled {
                 await tunnelManager.startTunnel(port: proxyManager.port)
             }
+        } catch let proxyError as ProxyError {
+            if let conflict = proxyError.portConflict {
+                portConflict = conflict
+                NotificationCenter.default.post(
+                    name: Self.portConflictDidOccurNotification,
+                    object: nil,
+                    userInfo: ["conflict": conflict]
+                )
+            } else {
+                errorMessage = proxyError.localizedDescription
+            }
         } catch {
             errorMessage = error.localizedDescription
+        }
+    }
+    
+    func handlePortConflictResolution(_ resolution: ConflictResolution) async {
+        portConflict = nil
+        
+        switch resolution {
+        case .killProcess(_, _):
+            _ = await proxyManager.portChecker.killProcessOnPort(proxyManager.port)
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            await startProxy()
+            
+        case .useAlternatePort(let port):
+            proxyManager.setPort(port)
+            await startProxy()
+            
+        case .attachToExisting:
+            _ = await proxyManager.attachIfRunning()
+            
+        case .quotaOnlyMode:
+            OperatingModeManager.shared.setMode(.monitor)
+        }
+    }
+    
+    func handleExternalInstanceAction(_ action: ExternalInstanceAction) async {
+        externalInstance = nil
+        
+        switch action {
+        case .takeover:
+            if let instance = externalInstance {
+                _ = await proxyManager.portChecker.killProcessOnPort(instance.port, force: true)
+                try? await Task.sleep(nanoseconds: 500_000_000)
+            }
+            await startProxy()
+            
+        case .trustWithKey(let key):
+            proxyManager.updateManagementKey(key)
+            _ = await proxyManager.attachIfRunning()
+            
+        case .useAlternatePort(let port):
+            proxyManager.setPort(port)
+            await startProxy()
+            
+        case .quotaOnlyMode:
+            OperatingModeManager.shared.setMode(.monitor)
         }
     }
     

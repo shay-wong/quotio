@@ -146,9 +146,30 @@ struct QuotioApp: App {
     @State private var appearanceManager = AppearanceManager.shared
     @State private var languageManager = LanguageManager.shared
     @State private var showOnboarding = false
+    @State private var portConflictToShow: PortConflict?
+    @State private var externalInstanceToShow: DiscoveredInstance?
     @Environment(\.openWindow) private var openWindow
 
     private var viewModel: QuotaViewModel { bootstrap.viewModel }
+    
+    private func handlePortConflictResolution(_ resolution: ConflictResolution) async {
+        switch resolution {
+        case .killProcess(_, _):
+            _ = await viewModel.proxyManager.portChecker.killProcessOnPort(viewModel.proxyManager.port)
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            await viewModel.startProxy()
+            
+        case .useAlternatePort(let port):
+            viewModel.proxyManager.setPort(port)
+            await viewModel.startProxy()
+            
+        case .attachToExisting:
+            _ = await viewModel.proxyManager.attachIfRunning()
+            
+        case .quotaOnlyMode:
+            modeManager.setMode(.monitor)
+        }
+    }
 
 
     var body: some Scene {
@@ -159,13 +180,14 @@ struct QuotioApp: App {
                 .environment(logsViewModel)
                 .environment(\.locale, languageManager.locale)
                 .task {
-                    // Initialize via bootstrap (idempotent - safe to call multiple times)
-                    // This handles the case where window opens before AppDelegate finishes
                     await bootstrap.initializeIfNeeded()
 
-                    // Show onboarding if needed
                     if bootstrap.needsOnboarding {
                         showOnboarding = true
+                    }
+                    
+                    if let conflict = viewModel.portConflict {
+                        portConflictToShow = conflict
                     }
                 }
                 .onChange(of: viewModel.proxyManager.proxyStatus.running) {
@@ -218,6 +240,28 @@ struct QuotioApp: App {
                         }
                     }
                 }
+                .sheet(item: $portConflictToShow) { conflict in
+                    PortConflictSheet(conflict: conflict) { resolution in
+                        Task {
+                            await handlePortConflictResolution(resolution)
+                        }
+                    }
+                }
+                .sheet(item: $externalInstanceToShow) { instance in
+                    ExternalInstanceSheet(
+                        instance: instance,
+                        suggestedAlternatePort: viewModel.proxyManager.port + 1
+                    ) { action in
+                        Task {
+                            await viewModel.handleExternalInstanceAction(action)
+                        }
+                    }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: QuotaViewModel.portConflictDidOccurNotification)) { notification in
+                    if let conflict = notification.userInfo?["conflict"] as? PortConflict {
+                        portConflictToShow = conflict
+                    }
+                }
         }
         .defaultSize(width: 1000, height: 700)
         .commands {
@@ -238,6 +282,7 @@ struct QuotioApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private nonisolated(unsafe) var windowWillCloseObserver: NSObjectProtocol?
     private nonisolated(unsafe) var windowDidBecomeKeyObserver: NSObjectProtocol?
+    private nonisolated(unsafe) var portConflictObserver: NSObjectProtocol?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Move orphan cleanup off main thread to avoid blocking app launch
@@ -291,6 +336,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.handleWindowDidBecomeKey()
             }
         }
+        
+        portConflictObserver = NotificationCenter.default.addObserver(
+            forName: QuotaViewModel.portConflictDidOccurNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            guard let self else { return }
+            let conflict = notification.userInfo?["conflict"] as? PortConflict
+            print("[AppDelegate] Received portConflictDidOccur notification, conflict=\(conflict != nil)")
+            MainActor.assumeIsolated {
+                self.openMainWindowAndShowConflict(conflict)
+            }
+        }
+    }
+    
+    @MainActor
+    private func openMainWindowAndShowConflict(_ conflict: PortConflict?) {
+        print("[AppDelegate] openMainWindowAndShowConflict called, conflict=\(conflict != nil)")
+        var foundWindow = false
+        for window in NSApp.windows where window.isVisible || window.isMiniaturized {
+            print("[AppDelegate] Checking window: title=\(window.title), id=\(window.identifier?.rawValue ?? "nil")")
+            if window.identifier?.rawValue == "main" {
+                if window.isMiniaturized {
+                    window.deminiaturize(nil)
+                }
+                window.makeKeyAndOrderFront(nil)
+                foundWindow = true
+                break
+            }
+        }
+        
+        print("[AppDelegate] foundWindow=\(foundWindow)")
+        if !foundWindow {
+            NSApp.sendAction(#selector(NSWindow.makeKeyAndOrderFront(_:)), to: nil, from: nil)
+        }
+        
+        NSApp.activate(ignoringOtherApps: true)
     }
     
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

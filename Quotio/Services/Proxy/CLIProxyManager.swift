@@ -24,6 +24,9 @@ final class CLIProxyManager {
         set { UserDefaults.standard.set(newValue, forKey: "useBridgeMode") }
     }
     
+    /// The actual port where CLIProxyAPI is running (may differ from computed internalPort if alternate port was used)
+    private var actualInternalPort: UInt16?
+    
     /// Whether to allow network access to the proxy (bind to 0.0.0.0)
     var allowNetworkAccess: Bool {
         get { UserDefaults.standard.bool(forKey: "allowNetworkAccess") }
@@ -47,8 +50,9 @@ final class CLIProxyManager {
     }
     
     /// Internal port where CLIProxyAPI runs (when bridge mode is enabled)
+    /// Returns actualInternalPort if set (alternate port was used), otherwise computes from userPort
     var internalPort: UInt16 {
-        ProxyBridge.internalPort(from: proxyStatus.port)
+        actualInternalPort ?? ProxyBridge.internalPort(from: proxyStatus.port)
     }
 
     nonisolated static func terminateProxyOnShutdown(killInternalPort: Bool = true) {
@@ -101,6 +105,16 @@ final class CLIProxyManager {
     private(set) var downloadProgress: Double = 0
     private(set) var lastError: String?
     
+    func setPort(_ port: UInt16) {
+        proxyStatus.port = port
+        UserDefaults.standard.set(Int(port), forKey: "proxyPort")
+    }
+    
+    func updateManagementKey(_ key: String) {
+        managementKey = key
+        UserDefaults.standard.set(key, forKey: "proxyManagementKey")
+    }
+    
     /// Whether the proxy was attached to an existing process (vs started by App)
     private(set) var wasAttached = false
 
@@ -144,6 +158,9 @@ final class CLIProxyManager {
     
     /// Compatibility checker instance.
     private let compatibilityChecker = CompatibilityChecker()
+    
+    /// Port availability checker for preflight validation.
+    let portChecker = PortAvailabilityChecker()
     
     /// Storage manager for versioned binaries.
     var storageManager: ProxyStorageManager { ProxyStorageManager.shared }
@@ -733,6 +750,65 @@ final class CLIProxyManager {
         
         defer { isStarting = false }
 
+        let userPort = proxyStatus.port
+        var cliProxyPort = useBridgeMode ? internalPort : userPort
+        
+        Log.proxy("Preflight: checking userPort=\(userPort), internalPort=\(cliProxyPort)")
+        let portStatuses = await portChecker.checkProxyPorts(userPort: userPort, internalPort: cliProxyPort)
+        
+        let userPortInfo = portStatuses.user.occupyingProcess.map { "\($0.name) (pid: \($0.pid))" } ?? "none"
+        let internalPortInfo = portStatuses.internal.occupyingProcess.map { "\($0.name) (pid: \($0.pid))" } ?? "none"
+        Log.proxy("Preflight: userPort available=\(portStatuses.user.isAvailable) [\(userPortInfo)], internalPort available=\(portStatuses.internal.isAvailable) [\(internalPortInfo)]")
+        
+        if !portStatuses.user.isAvailable {
+            if let conflict = await portChecker.generateConflictResolutions(for: portStatuses.user) {
+                throw ProxyError.portConflict(conflict)
+            }
+        }
+        
+        if useBridgeMode && !portStatuses.internal.isAvailable {
+            if let process = portStatuses.internal.occupyingProcess, process.isCliProxyApi {
+                let instanceDiscovery = ProxyInstanceDiscovery(portChecker: portChecker)
+                let relation = await instanceDiscovery.discoverInstanceOnPort(cliProxyPort, secretKey: managementKey)
+                
+                switch relation {
+                case .compatible:
+                    Log.proxy("Found compatible CLIProxyAPI on port \(cliProxyPort), attaching...")
+                    proxyStatus.running = true
+                    if useBridgeMode {
+                        proxyBridge.start()
+                        try await pollUntilHealthy(port: userPort, maxAttempts: 15, initialIntervalMs: 50)
+                    }
+                    return
+                    
+                case .keyMismatch(let instance):
+                    Log.proxy("Found CLIProxyAPI on port \(cliProxyPort) but key mismatch (managed by: \(instance.managedBy))")
+                    if let conflict = await portChecker.generateConflictResolutions(for: portStatuses.internal) {
+                        throw ProxyError.portConflict(conflict)
+                    }
+                    
+                case .differentService:
+                    if let alternatePort = await portChecker.findAvailablePort(startingFrom: cliProxyPort + 1) {
+                        Log.proxy("Port \(cliProxyPort) occupied by non-CLIProxyAPI, using alternate port \(alternatePort)")
+                        cliProxyPort = alternatePort
+                        actualInternalPort = alternatePort
+                    } else {
+                        if let conflict = await portChecker.generateConflictResolutions(for: portStatuses.internal) {
+                            throw ProxyError.portConflict(conflict)
+                        }
+                    }
+                }
+            } else if let alternatePort = await portChecker.findAvailablePort(startingFrom: cliProxyPort + 1) {
+                Log.proxy("Port \(cliProxyPort) occupied, using alternate port \(alternatePort)")
+                cliProxyPort = alternatePort
+                actualInternalPort = alternatePort
+            } else {
+                if let conflict = await portChecker.generateConflictResolutions(for: portStatuses.internal) {
+                    throw ProxyError.portConflict(conflict)
+                }
+            }
+        }
+
         // Clean up any orphan processes from previous runs
         await cleanupOrphanProcesses()
         
@@ -740,10 +816,6 @@ final class CLIProxyManager {
         syncProxyURLInConfig()
         syncCustomProvidersToConfig()
         
-        // Determine which port CLIProxyAPI should listen on
-        let cliProxyPort = useBridgeMode ? internalPort : proxyStatus.port
-        
-        // Update config to use the correct port
         updateConfigPort(cliProxyPort)
         
         // Use effectiveBinaryPath to support versioned storage
@@ -784,7 +856,6 @@ final class CLIProxyManager {
         process.environment = environment
         
         let bridgeEnabled = useBridgeMode
-        let userPort = proxyStatus.port
         
         process.terminationHandler = { terminatedProcess in
             let status = terminatedProcess.terminationStatus
@@ -962,6 +1033,8 @@ final class CLIProxyManager {
         // This reduces the race condition window when start() is called immediately after.
         Thread.sleep(forTimeInterval: 0.15)
         
+        // Clear alternate port when stopping - next start() will re-evaluate
+        actualInternalPort = nil
         process = nil
         proxyStatus.running = false
     }
@@ -1170,6 +1243,7 @@ enum ProxyError: LocalizedError {
     case extractionFailed
     case downloadFailed
     case healthCheckTimeout
+    case portConflict(PortConflict)
     
     var errorDescription: String? {
         switch self {
@@ -1189,7 +1263,16 @@ enum ProxyError: LocalizedError {
             return "Failed to download binary."
         case .healthCheckTimeout:
             return "Proxy health check timeout - service did not become ready."
+        case .portConflict(let conflict):
+            return String(format: "Port %d is occupied by %@", conflict.port, conflict.occupyingProcess.name)
         }
+    }
+    
+    var portConflict: PortConflict? {
+        if case .portConflict(let conflict) = self {
+            return conflict
+        }
+        return nil
     }
 }
 
