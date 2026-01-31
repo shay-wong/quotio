@@ -55,6 +55,7 @@ final class QuotaViewModel {
     var isLoading = false
     var isLoadingQuotas = false
     var isAutoStartingProxy = false
+    var isStartingProxy = false
     var isInitializing = true
     var errorMessage: String?
     var oauthState: OAuthState?
@@ -234,25 +235,51 @@ final class QuotaViewModel {
     }
     
     private func initializeFullMode() async {
+        isAutoStartingProxy = true
+        defer { isAutoStartingProxy = false }
+        
+        let autoStartProxy = UserDefaults.standard.bool(forKey: "autoStartProxy")
+        let shouldStartProxy = autoStartProxy && proxyManager.isBinaryInstalled
+        
         // Always refresh quotas directly first (works without proxy)
-        await refreshQuotasUnified()
-
-        if await proxyManager.attachIfRunning() {
+        async let quotaRefresh: () = refreshQuotasUnified()
+        
+        async let proxyReady: Bool = {
+            if await proxyManager.attachIfRunning() {
+                return true
+            }
+            if shouldStartProxy {
+                do {
+                    try await proxyManager.start()
+                    return true
+                } catch {
+                    Log.error("Failed to start proxy: \(error.localizedDescription)")
+                    await MainActor.run {
+                        self.errorMessage = error.localizedDescription
+                    }
+                    return false
+                }
+            }
+            return false
+        }()
+        
+        let (_, isProxyRunning) = await (quotaRefresh, proxyReady)
+        
+        if isProxyRunning {
             setupAPIClient()
             startAutoRefresh()
             restartWarmupScheduler()
             requestTracker.start()
-            await refreshData()
-            await runWarmupCycle()
-            return
-        }
-        
-        let autoStartProxy = UserDefaults.standard.bool(forKey: "autoStartProxy")
-        if autoStartProxy && proxyManager.isBinaryInstalled {
-            isAutoStartingProxy = true
-            await startProxy()
-            isAutoStartingProxy = false
-            // Note: checkForProxyUpgrade() is now called inside startProxy()
+            
+            Task {
+                await refreshData()
+                await runWarmupCycle()
+            }
+            
+            // Check for proxy upgrade (non-blocking, fire-and-forget)
+            Task {
+                await checkForProxyUpgrade()
+            }
         } else {
             // If not auto-starting proxy, start quota auto-refresh
             startQuotaAutoRefreshWithoutProxy()
@@ -953,6 +980,9 @@ final class QuotaViewModel {
     var readyAccounts: Int { authFiles.filter { $0.isReady }.count }
     
     func startProxy() async {
+        isStartingProxy = true
+        defer { isStartingProxy = false }
+        
         do {
             // Wire up ProxyBridge callback to RequestTracker before starting
             proxyManager.proxyBridge.onRequestCompleted = { [weak self] metadata in

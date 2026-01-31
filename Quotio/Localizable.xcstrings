@@ -6285,6 +6285,23 @@
         }
       }
     },
+    "dashboard.initializing" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Initializing..."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在初始化..."
+          }
+        }
+      }
+    },
     "dashboard.installCLI" : {
       "extractionState" : "stale",
       "localizations" : {

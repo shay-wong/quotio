@@ -733,10 +733,6 @@ final class CLIProxyManager {
         
         defer { isStarting = false }
 
-        if await attachIfRunning() {
-            return
-        }
-
         // Clean up any orphan processes from previous runs
         await cleanupOrphanProcesses()
         
@@ -822,7 +818,16 @@ final class CLIProxyManager {
             try process.run()
             self.process = process
 
-            try await Task.sleep(nanoseconds: 1500000000)
+            let isHealthy = try await pollUntilHealthy(
+                port: cliProxyPort,
+                maxAttempts: 30,
+                initialIntervalMs: 50
+            )
+            
+            guard isHealthy else {
+                process.terminate()
+                throw ProxyError.healthCheckTimeout
+            }
 
             guard process.isRunning else {
                 throw ProxyError.startupFailed
@@ -833,8 +838,18 @@ final class CLIProxyManager {
                 proxyBridge.configure(listenPort: userPort, targetPort: cliProxyPort)
                 proxyBridge.start()
                 
-                // Wait a bit for ProxyBridge to start
-                try await Task.sleep(nanoseconds: 500000000)
+                // Wait for ProxyBridge to become healthy
+                let bridgeHealthy = try await pollUntilHealthy(
+                    port: userPort,
+                    maxAttempts: 15,
+                    initialIntervalMs: 50
+                )
+                
+                guard bridgeHealthy else {
+                    process.terminate()
+                    proxyBridge.stop()
+                    throw ProxyError.healthCheckTimeout
+                }
 
                 guard proxyBridge.isRunning else {
                     // ProxyBridge failed to start, stop CLIProxyAPI
@@ -1109,6 +1124,32 @@ final class CLIProxyManager {
         }
     }
     
+    // MARK: - Health Check Polling
+    
+    private func pollUntilHealthy(
+        port: UInt16,
+        maxAttempts: Int = 30,
+        initialIntervalMs: UInt64 = 50
+    ) async throws -> Bool {
+        var intervalMs = initialIntervalMs
+        
+        for attempt in 1...maxAttempts {
+            let isHealthy = await compatibilityChecker.isHealthy(port: port)
+            if isHealthy {
+                Log.proxy("Health check passed on attempt \(attempt)/\(maxAttempts) for port \(port)")
+                return true
+            }
+            
+            if attempt < maxAttempts {
+                try await Task.sleep(nanoseconds: intervalMs * 1_000_000)
+                intervalMs = min(intervalMs * 2, 500)
+            }
+        }
+        
+        Log.proxy("Health check timeout after \(maxAttempts) attempts for port \(port)")
+        return false
+    }
+    
     func copyEndpointToClipboard() {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(proxyStatus.endpoint, forType: .string)
@@ -1128,6 +1169,7 @@ enum ProxyError: LocalizedError {
     case noCompatibleBinary
     case extractionFailed
     case downloadFailed
+    case healthCheckTimeout
     
     var errorDescription: String? {
         switch self {
@@ -1145,6 +1187,8 @@ enum ProxyError: LocalizedError {
             return "Failed to extract binary from archive."
         case .downloadFailed:
             return "Failed to download binary."
+        case .healthCheckTimeout:
+            return "Proxy health check timeout - service did not become ready."
         }
     }
 }

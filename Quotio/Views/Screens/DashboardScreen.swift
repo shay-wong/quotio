@@ -152,6 +152,7 @@ struct DashboardScreen: View {
         VStack(alignment: .leading, spacing: 24) {
             if showGettingStarted {
                 gettingStartedSection
+                    .transition(.opacity.combined(with: .move(edge: .top)))
             }
             
             kpiSection
@@ -159,6 +160,7 @@ struct DashboardScreen: View {
             endpointSection
             tunnelSection
         }
+        .animation(.easeInOut(duration: 0.3), value: showGettingStarted)
     }
     
     // MARK: - Quota-Only Mode Content
@@ -568,14 +570,18 @@ struct DashboardScreen: View {
     }
     
     private var gettingStartedSteps: [GettingStartedStep] {
-        [
+        let isProxyLoading = viewModel.isStartingProxy || viewModel.isAutoStartingProxy
+        let isProxyRunning = viewModel.proxyManager.proxyStatus.running
+        
+        return [
             GettingStartedStep(
                 id: "provider",
                 icon: "person.2.badge.key",
                 title: "onboarding.addProvider".localized(),
                 description: "onboarding.addProviderDesc".localized(),
                 isCompleted: !viewModel.authFiles.isEmpty,
-                actionLabel: viewModel.authFiles.isEmpty ? "providers.addProvider".localized() : nil
+                isLoading: isProxyLoading && viewModel.authFiles.isEmpty,
+                actionLabel: viewModel.authFiles.isEmpty && isProxyRunning ? "providers.addProvider".localized() : nil
             ),
             GettingStartedStep(
                 id: "agent",
@@ -583,7 +589,8 @@ struct DashboardScreen: View {
                 title: "onboarding.configureAgent".localized(),
                 description: "onboarding.configureAgentDesc".localized(),
                 isCompleted: viewModel.agentSetupViewModel.agentStatuses.contains(where: { $0.configured }),
-                actionLabel: viewModel.agentSetupViewModel.agentStatuses.contains(where: { $0.configured }) ? nil : "agents.configure".localized()
+                isLoading: isProxyLoading && !viewModel.agentSetupViewModel.agentStatuses.contains(where: { $0.configured }),
+                actionLabel: viewModel.agentSetupViewModel.agentStatuses.contains(where: { $0.configured }) ? nil : (isProxyRunning ? "agents.configure".localized() : nil)
             )
         ]
     }
@@ -829,7 +836,26 @@ struct GettingStartedStep: Identifiable {
     let title: String
     let description: String
     let isCompleted: Bool
+    let isLoading: Bool
     let actionLabel: String?
+    
+    init(
+        id: String,
+        icon: String,
+        title: String,
+        description: String,
+        isCompleted: Bool,
+        isLoading: Bool = false,
+        actionLabel: String?
+    ) {
+        self.id = id
+        self.icon = icon
+        self.title = title
+        self.description = description
+        self.isCompleted = isCompleted
+        self.isLoading = isLoading
+        self.actionLabel = actionLabel
+    }
 }
 
 struct GettingStartedStepRow: View {
@@ -855,11 +881,14 @@ struct GettingStartedStepRow: View {
             }
             
             VStack(alignment: .leading, spacing: 4) {
-                HStack {
+                HStack(spacing: 6) {
                     Text(step.title)
                         .font(.headline)
                     
-                    if step.isCompleted {
+                    if step.isLoading {
+                        ProgressView()
+                            .scaleEffect(0.6)
+                    } else if step.isCompleted {
                         Image(systemName: "checkmark.circle.fill")
                             .foregroundStyle(.green)
                             .font(.caption)
@@ -879,6 +908,7 @@ struct GettingStartedStepRow: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
+                .disabled(step.isLoading)
             }
         }
         .padding(.vertical, 8)

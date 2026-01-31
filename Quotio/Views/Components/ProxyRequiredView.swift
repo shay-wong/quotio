@@ -17,7 +17,7 @@ struct ProxyRequiredView: View {
     @State private var isStarting = false
     
     private var isLoading: Bool {
-        isStarting || viewModel.isAutoStartingProxy
+        isStarting || viewModel.isAutoStartingProxy || viewModel.isStartingProxy
     }
     
     init(
