@@ -38,6 +38,7 @@ final class CustomProviderService {
             name: provider.name,
             type: provider.type,
             baseURL: provider.baseURL,
+            prefix: provider.prefix,
             apiKeys: provider.apiKeys,
             models: provider.models,
             headers: provider.headers,
@@ -62,6 +63,7 @@ final class CustomProviderService {
             name: provider.name,
             type: provider.type,
             baseURL: provider.baseURL,
+            prefix: provider.prefix,
             apiKeys: provider.apiKeys,
             models: provider.models,
             headers: provider.headers,
@@ -89,6 +91,7 @@ final class CustomProviderService {
             name: provider.name,
             type: provider.type,
             baseURL: provider.baseURL,
+            prefix: provider.prefix,
             apiKeys: provider.apiKeys,
             models: provider.models,
             headers: provider.headers,
@@ -144,8 +147,10 @@ final class CustomProviderService {
             let data = try encoder.encode(providers)
             UserDefaults.standard.set(data, forKey: storageKey)
             lastError = nil
+            Log.settings("Saved \(providers.count) providers to UserDefaults")
         } catch {
             lastError = "Failed to save providers: \(error.localizedDescription)"
+            Log.error("Failed to save providers: \(error.localizedDescription)")
         }
     }
     
@@ -167,6 +172,9 @@ final class CustomProviderService {
             throw CustomProviderError.configFileNotFound
         }
         
+        ConfigFileWatcher.shared.ignoreChanges = true
+        defer { ConfigFileWatcher.shared.ignoreChanges = false }
+        
         let content = try String(contentsOfFile: configPath, encoding: .utf8)
         let updatedContent = applyCustomProviders(to: content)
         
@@ -175,6 +183,9 @@ final class CustomProviderService {
 
     /// Update config using Management API
     func syncToConfig(apiClient: ManagementAPIClient) async throws {
+        ConfigFileWatcher.shared.ignoreChanges = true
+        defer { ConfigFileWatcher.shared.ignoreChanges = false }
+        
         let content = try await apiClient.fetchConfigYAML()
         let updatedContent = applyCustomProviders(to: content)
         try await apiClient.updateConfigYAML(updatedContent)
