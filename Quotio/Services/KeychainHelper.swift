@@ -102,7 +102,60 @@ enum KeychainHelper {
     }
     
     private static func saveData(_ data: Data, service: String, account: String) -> Bool {
+        #if DEBUG
+        // Skip Keychain in Debug to avoid repeated password prompts from code signature changes
+        UserDefaults.standard.set(data, forKey: "\(service).\(account)")
+        return true
+        #else
         deleteData(service: service, account: account)
+        
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        ]
+        
+        let status = SecItemAdd(query as CFDictionary, nil)
+        if status == errSecSuccess {
+            return true
+        }
+        
+        Log.keychain("Keychain save failed (service: \(service), account: \(account)): \(status)")
+        return false
+        #endif
+    }
+    
+    private static func readData(service: String, account: String) -> Data? {
+        let userDefaultsKey = "\(service).\(account)"
+        
+        #if DEBUG
+        if let data = UserDefaults.standard.data(forKey: userDefaultsKey) {
+            return data
+        }
+        if let data = readFromKeychain(service: service, account: account) {
+            UserDefaults.standard.set(data, forKey: userDefaultsKey)
+            return data
+        }
+        return nil
+        #else
+        let userDefaultsData = UserDefaults.standard.data(forKey: userDefaultsKey)
+        
+        if let data = readFromKeychain(service: service, account: account) {
+            return data
+        }
+        if let data = userDefaultsData {
+            _ = saveToKeychain(data, service: service, account: account)
+            UserDefaults.standard.removeObject(forKey: userDefaultsKey)
+            return data
+        }
+        return nil
+        #endif
+    }
+    
+    private static func saveToKeychain(_ data: Data, service: String, account: String) -> Bool {
+        deleteFromKeychain(service: service, account: account)
         
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -121,7 +174,7 @@ enum KeychainHelper {
         return false
     }
     
-    private static func readData(service: String, account: String) -> Data? {
+    private static func readFromKeychain(service: String, account: String) -> Data? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -144,15 +197,7 @@ enum KeychainHelper {
         return nil
     }
     
-    private static func readString(service: String, account: String) -> String? {
-        guard let data = readData(service: service, account: account) else {
-            return nil
-        }
-        
-        return String(data: data, encoding: .utf8)
-    }
-    
-    private static func deleteData(service: String, account: String) {
+    private static func deleteFromKeychain(service: String, account: String) {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -163,5 +208,30 @@ enum KeychainHelper {
         if status != errSecSuccess && status != errSecItemNotFound {
             Log.keychain("Keychain delete failed (service: \(service), account: \(account)): \(status)")
         }
+    }
+    
+    private static func readString(service: String, account: String) -> String? {
+        guard let data = readData(service: service, account: account) else {
+            return nil
+        }
+        
+        return String(data: data, encoding: .utf8)
+    }
+    
+    private static func deleteData(service: String, account: String) {
+        #if DEBUG
+        UserDefaults.standard.removeObject(forKey: "\(service).\(account)")
+        #else
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account
+        ]
+        
+        let status = SecItemDelete(query as CFDictionary)
+        if status != errSecSuccess && status != errSecItemNotFound {
+            Log.keychain("Keychain delete failed (service: \(service), account: \(account)): \(status)")
+        }
+        #endif
     }
 }
