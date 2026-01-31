@@ -16,6 +16,9 @@ final class ConfigFileWatcher {
     private(set) var isWatching = false
     var onFileChanged: (() -> Void)?
     
+    /// Temporarily ignore file changes (set before writing to config, clear after)
+    var ignoreChanges = false
+    
     private var fileDescriptor: Int32 = -1
     private var dispatchSource: DispatchSourceFileSystemObject?
     private var debounceWorkItem: DispatchWorkItem?
@@ -39,7 +42,7 @@ final class ConfigFileWatcher {
         // Open file descriptor
         fileDescriptor = open(path, O_EVTONLY)
         guard fileDescriptor >= 0 else {
-            print("[ConfigFileWatcher] Failed to open file: \(path)")
+            Log.warning("ConfigFileWatcher: Failed to open file: \(path)")
             return
         }
         
@@ -52,7 +55,9 @@ final class ConfigFileWatcher {
         
         // Set event handler
         source.setEventHandler { [weak self] in
-            self?.handleFileEvent()
+            Task { @MainActor in
+                self?.handleFileEvent()
+            }
         }
         
         // Set cancel handler to clean up file descriptor
@@ -68,7 +73,7 @@ final class ConfigFileWatcher {
         source.resume()
         isWatching = true
         
-        print("[ConfigFileWatcher] Started watching: \(path)")
+        Log.proxy("ConfigFileWatcher: Started watching: \(path)")
     }
     
     /// Stop watching the current file
@@ -88,7 +93,7 @@ final class ConfigFileWatcher {
         }
         
         if isWatching {
-            print("[ConfigFileWatcher] Stopped watching: \(watchedPath ?? "unknown")")
+            Log.proxy("ConfigFileWatcher: Stopped watching: \(watchedPath ?? "unknown")")
         }
         
         isWatching = false
@@ -115,16 +120,16 @@ final class ConfigFileWatcher {
     }
     
     private func notifyFileChanged() {
-        guard isWatching else { return }
+        guard isWatching, !ignoreChanges else { return }
         
-        print("[ConfigFileWatcher] File changed: \(watchedPath ?? "unknown")")
+        Log.proxy("ConfigFileWatcher: File changed: \(watchedPath ?? "unknown")")
         onFileChanged?()
         
         // Handle file deletion/rename - need to re-watch
         if let path = watchedPath {
             let fileExists = FileManager.default.fileExists(atPath: path)
             if !fileExists {
-                print("[ConfigFileWatcher] File was deleted or renamed, stopping watcher")
+                Log.proxy("ConfigFileWatcher: File was deleted or renamed, stopping watcher")
                 stopWatching()
             }
         }
