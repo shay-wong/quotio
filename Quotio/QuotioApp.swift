@@ -487,6 +487,9 @@ struct ContentView: View {
                         Label("nav.dashboard".localized(), systemImage: "gauge.with.dots.needle.33percent")
                             .tag(NavigationPage.dashboard)
                         
+                        Label("nav.stats".localized(), systemImage: "chart.pie")
+                            .tag(NavigationPage.stats)
+                        
                         Label("nav.quota".localized(), systemImage: "chart.bar.fill")
                             .tag(NavigationPage.quota)
                         
@@ -584,6 +587,8 @@ struct ContentView: View {
             switch viewModel.currentPage {
             case .dashboard:
                 DashboardScreen()
+            case .stats:
+                StatsScreen()
             case .quota:
                 QuotaScreen()
             case .providers:

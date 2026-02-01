@@ -10,18 +10,18 @@ import SwiftUI
 
 nonisolated enum AIProvider: String, CaseIterable, Codable, Identifiable {
     case gemini = "gemini-cli"
-    case claude = "claude"
-    case codex = "codex"
-    case qwen = "qwen"
-    case iflow = "iflow"
-    case antigravity = "antigravity"
-    case vertex = "vertex"
-    case kiro = "kiro"
+    case claude
+    case codex
+    case qwen
+    case iflow
+    case antigravity
+    case vertex
+    case kiro
     case copilot = "github-copilot"
-    case cursor = "cursor"
-    case trae = "trae"
-    case glm = "glm"
-    case warp = "warp"
+    case cursor
+    case trae
+    case glm
+    case warp
     
     var id: String { rawValue }
     
@@ -107,10 +107,10 @@ nonisolated enum AIProvider: String, CaseIterable, Codable, Identifiable {
         case .iflow: return "/iflow-auth-url"
         case .antigravity: return "/antigravity-auth-url"
         case .vertex: return ""
-        case .kiro: return ""  // Uses CLI-based auth like Copilot
+        case .kiro: return "" // Uses CLI-based auth like Copilot
         case .copilot: return ""
-        case .cursor: return ""  // Uses browser session
-        case .trae: return ""  // Uses browser session
+        case .cursor: return "" // Uses browser session
+        case .trae: return "" // Uses browser session
         case .glm: return ""
         case .warp: return ""
         }
@@ -191,7 +191,7 @@ nonisolated enum AIProvider: String, CaseIterable, Codable, Identifiable {
     var supportsManualAuth: Bool {
         switch self {
         case .cursor, .trae, .glm:
-            return false  // GLM: only via Custom Providers; Cursor/Trae: only reads from local app database
+            return false // GLM: only via Custom Providers; Cursor/Trae: only reads from local app database
         default:
             return true
         }
@@ -211,7 +211,7 @@ nonisolated enum AIProvider: String, CaseIterable, Codable, Identifiable {
     var isQuotaTrackingOnly: Bool {
         switch self {
         case .cursor, .trae, .warp:
-            return true  // Only for tracking usage, not a provider
+            return true // Only for tracking usage, not a provider
         default:
             return false
         }
@@ -345,21 +345,129 @@ nonisolated struct UsageData: Codable, Sendable {
     let successCount: Int?
     let failureCount: Int?
     let totalTokens: Int?
-    let inputTokens: Int?
-    let outputTokens: Int?
+    let apis: [String: APIUsage]?
     
     enum CodingKeys: String, CodingKey {
         case totalRequests = "total_requests"
         case successCount = "success_count"
         case failureCount = "failure_count"
         case totalTokens = "total_tokens"
-        case inputTokens = "input_tokens"
-        case outputTokens = "output_tokens"
+        case apis
     }
     
     var successRate: Double {
         guard let total = totalRequests, total > 0, let success = successCount else { return 0 }
         return Double(success) / Double(total) * 100
+    }
+    
+    /// Aggregated input tokens from all apis.models.details.tokens
+    var inputTokens: Int {
+        apis?.values.reduce(0) { sum, api in
+            sum + api.models.values.reduce(0) { modelSum, model in
+                modelSum + model.details.reduce(0) { detailSum, detail in
+                    detailSum + (detail.tokens.inputTokens ?? 0)
+                }
+            }
+        } ?? 0
+    }
+    
+    /// Aggregated output tokens from all apis.models.details.tokens
+    var outputTokens: Int {
+        apis?.values.reduce(0) { sum, api in
+            sum + api.models.values.reduce(0) { modelSum, model in
+                modelSum + model.details.reduce(0) { detailSum, detail in
+                    detailSum + (detail.tokens.outputTokens ?? 0)
+                }
+            }
+        } ?? 0
+    }
+    
+    /// Calculate actual time span in minutes from data timestamps
+    /// Used for accurate TPM/RPM/RPD calculations regardless of selected time range
+    var actualTimeSpanMinutes: Double {
+        var timestamps: [TimeInterval] = []
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        
+        let fallbackFormatter = ISO8601DateFormatter()
+        fallbackFormatter.formatOptions = [.withInternetDateTime]
+        
+        apis?.values.forEach { api in
+            api.models.values.forEach { model in
+                model.details.forEach { detail in
+                    if let date = formatter.date(from: detail.timestamp) {
+                        timestamps.append(date.timeIntervalSince1970)
+                    } else if let date = fallbackFormatter.date(from: detail.timestamp) {
+                        timestamps.append(date.timeIntervalSince1970)
+                    }
+                }
+            }
+        }
+        
+        guard !timestamps.isEmpty else { return 1 }
+        
+        let minTime = timestamps.min() ?? 0
+        let maxTime = timestamps.max() ?? 0
+        
+        if minTime == maxTime { return 1 }
+        
+        let diffSeconds = maxTime - minTime
+        let diffMinutes = diffSeconds / 60.0
+        
+        return max(diffMinutes, 1)
+    }
+}
+
+nonisolated struct APIUsage: Codable, Sendable {
+    let totalRequests: Int?
+    let totalTokens: Int?
+    let models: [String: ModelUsage]
+    
+    enum CodingKeys: String, CodingKey {
+        case totalRequests = "total_requests"
+        case totalTokens = "total_tokens"
+        case models
+    }
+}
+
+nonisolated struct ModelUsage: Codable, Sendable {
+    let totalRequests: Int?
+    let totalTokens: Int?
+    let details: [RequestDetail]
+    
+    enum CodingKeys: String, CodingKey {
+        case totalRequests = "total_requests"
+        case totalTokens = "total_tokens"
+        case details
+    }
+}
+
+nonisolated struct RequestDetail: Codable, Sendable {
+    let timestamp: String
+    let source: String
+    let authIndex: String
+    let tokens: TokenUsage
+    let failed: Bool
+    
+    enum CodingKeys: String, CodingKey {
+        case timestamp, source, tokens, failed
+        case authIndex = "auth_index"
+    }
+}
+
+nonisolated struct TokenUsage: Codable, Sendable {
+    let inputTokens: Int?
+    let outputTokens: Int?
+    let reasoningTokens: Int?
+    let cachedTokens: Int?
+    let totalTokens: Int?
+    
+    enum CodingKeys: String, CodingKey {
+        case inputTokens = "input_tokens"
+        case outputTokens = "output_tokens"
+        case reasoningTokens = "reasoning_tokens"
+        case cachedTokens = "cached_tokens"
+        case totalTokens = "total_tokens"
     }
 }
 
@@ -462,6 +570,7 @@ nonisolated struct LogEntry: Identifiable {
 
 nonisolated enum NavigationPage: String, CaseIterable, Identifiable {
     case dashboard = "Dashboard"
+    case stats = "Stats"
     case quota = "Quota"
     case providers = "Providers"
     case fallback = "Fallback"
@@ -476,6 +585,7 @@ nonisolated enum NavigationPage: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .dashboard: return "gauge.with.dots.needle.33percent"
+        case .stats: return "chart.pie"
         case .quota: return "chart.bar.fill"
         case .providers: return "person.2.badge.key"
         case .fallback: return "arrow.triangle.branch"
@@ -509,11 +619,24 @@ nonisolated extension Color {
 // MARK: - Formatting Helpers
 
 extension Int {
+    /// Formatted compact string with 2 decimal places (for token displays)
     var formattedCompact: String {
-        if self >= 1_000_000 {
-            return String(format: "%.1fM", Double(self) / 1_000_000)
-        } else if self >= 1_000 {
-            return String(format: "%.1fK", Double(self) / 1_000)
+        if self >= 1000000 {
+            return String(format: "%.2fM", Double(self) / 1000000)
+        } else if self >= 1000 {
+            return String(format: "%.2fK", Double(self) / 1000)
+        }
+        return "\(self)"
+    }
+}
+
+extension Double {
+    /// Formatted compact string with 2 decimal places (for token displays)
+    var formattedCompact: String {
+        if self >= 1000000 {
+            return String(format: "%.2fM", Double(self) / 1000000)
+        } else if self >= 1000 {
+            return String(format: "%.2fK", Double(self) / 1000)
         }
         return "\(self)"
     }

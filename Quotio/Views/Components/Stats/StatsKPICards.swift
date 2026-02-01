@@ -10,13 +10,18 @@ struct StatsKPICards: View {
     let timeRange: StatsTimeRange
     
     var body: some View {
-        HStack(spacing: 16) {
-            requestsCard
-            tokensCard
-            tpmCard
-            rpmCard
-            rpdCard
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 16) {
+                requestsCard
+                tokensCard
+                tpmCard
+                rpmCard
+                rpdCard
+            }
+            .padding(.horizontal, 4)
+            .padding(.vertical, 8)
         }
+        .scrollClipDisabled()
     }
     
     private var requestsCard: some View {
@@ -25,8 +30,8 @@ struct StatsKPICards: View {
             value: "\(kpi.totalRequests)",
             subtitle: String(format: "stats.kpi.successRate".localized(), kpi.successRate),
             details: [
-                ("stats.kpi.success".localized(), "\(kpi.successfulRequests)"),
-                ("stats.kpi.failed".localized(), "\(kpi.failedRequests)")
+                (label: "stats.kpi.success".localized(), value: "\(kpi.successfulRequests)", color: Color.green),
+                (label: "stats.kpi.failed".localized(), value: "\(kpi.failedRequests)", color: Color.red),
             ],
             color: .blue,
             timeRange: timeRange
@@ -39,8 +44,8 @@ struct StatsKPICards: View {
             value: kpi.totalTokens.formattedCompact,
             subtitle: nil,
             details: [
-                ("stats.kpi.input".localized(), kpi.inputTokens.formattedCompact),
-                ("stats.kpi.output".localized(), kpi.outputTokens.formattedCompact)
+                (label: "stats.kpi.input".localized(), value: kpi.inputTokens.formattedCompact, color: nil),
+                (label: "stats.kpi.output".localized(), value: kpi.outputTokens.formattedCompact, color: nil),
             ],
             color: .green,
             timeRange: timeRange
@@ -50,9 +55,11 @@ struct StatsKPICards: View {
     private var tpmCard: some View {
         StatsKPICardItem(
             title: "stats.kpi.avgTPM".localized(),
-            value: String(format: "%.1f", kpi.averageTPM),
+            value: kpi.averageTPM.formattedCompact,
             subtitle: "stats.kpi.tokensPerMinute".localized(),
-            details: [],
+            details: [
+                (label: "stats.kpi.totalTokens".localized(), value: kpi.totalTokens.formattedCompact, color: nil),
+            ],
             color: .purple,
             timeRange: timeRange
         )
@@ -63,18 +70,27 @@ struct StatsKPICards: View {
             title: "stats.kpi.avgRPM".localized(),
             value: String(format: "%.2f", kpi.averageRPM),
             subtitle: "stats.kpi.requestsPerMinute".localized(),
-            details: [],
+            details: [
+                (label: "stats.kpi.totalRequests".localized(), value: "\(kpi.totalRequests)", color: nil),
+            ],
             color: .orange,
             timeRange: timeRange
         )
     }
     
     private var rpdCard: some View {
-        StatsKPICardItem(
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        formatter.maximumFractionDigits = 2
+        formatter.minimumFractionDigits = 0
+        formatter.minimumIntegerDigits = 1
+        return StatsKPICardItem(
             title: "stats.kpi.avgRPD".localized(),
-            value: String(format: "%.1f", kpi.averageRPD),
+            value: formatter.string(from: NSNumber(value: kpi.averageRPD)) ?? "\(kpi.averageRPD)",
             subtitle: "stats.kpi.requestsPerDay".localized(),
-            details: [],
+            details: [
+                (label: "stats.kpi.totalRequests".localized(), value: "\(kpi.totalRequests)", color: nil),
+            ],
             color: .cyan,
             timeRange: timeRange
         )
@@ -85,18 +101,26 @@ private struct StatsKPICardItem: View {
     let title: String
     let value: String
     let subtitle: String?
-    let details: [(String, String)]
+    let details: [(label: String, value: String, color: Color?)]
     let color: Color
     let timeRange: StatsTimeRange
     
+    @State private var isHovered = false
+    
+    private var gradientColors: [Color] {
+        [color, color.opacity(0.25), .clear]
+    }
+    
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // Accent Bar
-            Rectangle()
-                .fill(color)
-                .frame(height: 3)
+            LinearGradient(
+                colors: gradientColors,
+                startPoint: .leading,
+                endPoint: .trailing
+            )
+            .frame(height: 3)
             
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .top) {
                     Text(title)
                         .font(.caption)
@@ -123,40 +147,45 @@ private struct StatsKPICardItem: View {
                         .foregroundStyle(.secondary)
                 }
                 
+                Spacer(minLength: 0)
+                
                 if !details.isEmpty {
-                    Divider()
-                        .padding(.vertical, 4)
-                    ForEach(details, id: \.0) { label, value in
+                    ForEach(details, id: \.label) { detail in
                         HStack {
-                            Text(label)
+                            Text(detail.label)
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                             Spacer()
-                            Text(value)
+                            Text(detail.value)
                                 .font(.caption2.monospacedDigit())
+                                .foregroundStyle(detail.color ?? .primary)
                         }
                     }
                 }
-                
-                Spacer(minLength: 0)
             }
             .padding(16)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .frame(width: 270, height: 140)
         .background(
             RadialGradient(
-                colors: [color.opacity(0.2), color.opacity(0.05)],
+                colors: [color.opacity(0.15), color.opacity(0.03), .clear],
                 center: .topLeading,
                 startRadius: 0,
-                endRadius: 200
+                endRadius: 350
             )
         )
-        .background(Color(nsColor: .controlBackgroundColor)) // Fallback/Base background
+        .background(Color(nsColor: .controlBackgroundColor))
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay(
             RoundedRectangle(cornerRadius: 12)
                 .strokeBorder(Color(nsColor: .separatorColor).opacity(0.5), lineWidth: 0.5)
         )
+        .offset(y: isHovered ? -2 : 0)
+        .shadow(color: isHovered ? color.opacity(0.2) : .clear, radius: 8, x: 0, y: 4)
+        .animation(.easeInOut(duration: 0.15), value: isHovered)
+        .onHover { hovering in
+            isHovered = hovering
+        }
     }
 }
 

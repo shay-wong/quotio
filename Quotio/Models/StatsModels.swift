@@ -105,7 +105,7 @@ struct StatsKPI: Sendable {
         let totalOutput = logs.reduce(0) { $0 + ($1.outputTokens ?? 0) }
         let totalTokens = totalInput + totalOutput
         
-        // Calculate rate metrics based on actual time span
+        // Calculate per-minute averages for rate metrics
         let minutesInRange = Double(timeRange.days * 24 * 60)
         let averageTPM = minutesInRange > 0 ? Double(totalTokens) / minutesInRange : 0
         let averageRPM = minutesInRange > 0 ? Double(totalRequests) / minutesInRange : 0

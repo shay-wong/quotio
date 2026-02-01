@@ -235,8 +235,12 @@ actor ManagementAPIClient {
     func fetchUsageStats() async throws -> UsageStats {
         Log.api("fetchUsageStats: requesting /usage")
         let data = try await makeRequest("/usage")
+        let jsonObject = try JSONSerialization.jsonObject(
+            with: data,
+            options: [.fragmentsAllowed]
+        )
         let stats = try JSONDecoder().decode(UsageStats.self, from: data)
-        Log.api("fetchUsageStats: received usage stats")
+        Log.api("fetchUsageStats: received usage stats\n\(jsonObject)")
         return stats
     }
     

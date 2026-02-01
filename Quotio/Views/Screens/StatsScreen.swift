@@ -16,12 +16,69 @@ struct StatsScreen: View {
         static let cardPadding: CGFloat = 16
     }
     
+    // MARK: - Computed KPI from API UsageStats
+    // Use API data (quotaViewModel.usageStats) as primary source instead of local RequestTracker
+    private var kpiFromUsageStats: StatsKPI {
+        if let usage = quotaViewModel.usageStats?.usage {
+            // Debug logging for usage data
+            print("[StatsScreen] Usage data received:")
+            print("  - totalRequests: \(usage.totalRequests ?? -1)")
+            print("  - successCount: \(usage.successCount ?? -1)")
+            print("  - failureCount: \(usage.failureCount ?? -1)")
+            print("  - totalTokens: \(usage.totalTokens ?? -1)")
+            print("  - inputTokens (aggregated): \(usage.inputTokens)")
+            print("  - outputTokens (aggregated): \(usage.outputTokens)")
+            
+            // Calculate time-based metrics from API data
+            let totalRequests = usage.totalRequests ?? 0
+            let successCount = usage.successCount ?? 0
+            let failureCount = usage.failureCount ?? 0
+            let totalTokens = usage.totalTokens ?? 0
+            let inputTokens = usage.inputTokens
+            let outputTokens = usage.outputTokens
+            
+            // Calculate rates
+            let successRate = totalRequests > 0 
+                ? Double(successCount) / Double(totalRequests) * 100 
+                : 0
+            
+            // Calculate per-minute averages based on ACTUAL data time span
+            // Fixes issue where short data ranges (e.g. 1 hour of usage) were divided by full selected range (e.g. 7 days)
+            let timeSpanMinutes = usage.actualTimeSpanMinutes
+            let timeSpanDays = max(timeSpanMinutes / (60 * 24), 1)
+            
+            let avgTPM = timeSpanMinutes > 0 ? Double(totalTokens) / timeSpanMinutes : 0
+            let avgRPM = timeSpanMinutes > 0 ? Double(totalRequests) / timeSpanMinutes : 0
+            let avgRPD = timeSpanDays > 0 ? Double(totalRequests) / timeSpanDays : 0
+            
+            return StatsKPI(
+                totalRequests: totalRequests,
+                successfulRequests: successCount,
+                failedRequests: failureCount,
+                successRate: successRate,
+                totalTokens: totalTokens,
+                inputTokens: inputTokens,
+                outputTokens: outputTokens,
+                averageTPM: avgTPM,
+                averageRPM: avgRPM,
+                averageRPD: avgRPD
+            )
+        } else {
+            print("[StatsScreen] No usage data available, using fallback")
+            // Fallback to local StatsViewModel if API data not available
+            return viewModel.kpi
+        }
+    }
+    
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.section) {
                 headerSection
                 
-                StatsKPICards(kpi: viewModel.kpi, timeRange: viewModel.timeRange)
+                StatsKPICards(
+                    kpi: kpiFromUsageStats,
+                    timeRange: viewModel.timeRange
+                )
                 
                 chartsGrid
                 
@@ -71,7 +128,11 @@ struct StatsScreen: View {
     
     private var refreshButton: some View {
         Button {
-            Task { await viewModel.refresh() }
+            Task {
+                // Refresh both local state and API data
+                await viewModel.refresh()
+                await quotaViewModel.refreshData()
+            }
         } label: {
             Image(systemName: "arrow.clockwise")
         }

@@ -16,6 +16,14 @@ struct ModelDistributionChart: View {
     var body: some View {
         GroupBox {
             VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("stats.modelDistribution".localized())
+                        .font(.headline)
+                    Text("stats.modelDistribution.subtitle".localized())
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                
                 header
                 
                 if data.isEmpty {
@@ -24,9 +32,7 @@ struct ModelDistributionChart: View {
                     chartContent
                 }
             }
-        } label: {
-            Text("stats.modelDistribution".localized())
-                .font(.headline)
+            .padding(4)
         }
     }
     
@@ -41,8 +47,8 @@ struct ModelDistributionChart: View {
                     Text(m.displayName).tag(m)
                 }
             }
-            .pickerStyle(.segmented)
-            .frame(width: 160)
+            .pickerStyle(.menu)
+            .frame(width: 120)
         }
     }
     
@@ -56,18 +62,19 @@ struct ModelDistributionChart: View {
     }
     
     private var chartContent: some View {
-        HStack(spacing: 20) {
+        HStack(spacing: 16) {
             Chart(data) { item in
                 SectorMark(
                     angle: .value("Value", metric == .requests ? item.requestCount : item.tokenCount),
-                    innerRadius: .ratio(0.65), // Matched to Web UI (65% cutout)
+                    innerRadius: .ratio(0.65),
                     angularInset: 1.5
                 )
                 .foregroundStyle(item.color)
                 .opacity(selectedItem == nil || selectedItem?.id == item.id ? 1 : 0.3)
             }
             .chartLegend(.hidden)
-            .frame(width: 150, height: 150)
+            .aspectRatio(1, contentMode: .fit)
+            .frame(minWidth: 120, maxWidth: 180)
             .onTapGesture {
                 withAnimation(.easeInOut(duration: 0.2)) {
                     selectedItem = nil
