@@ -1052,9 +1052,6 @@ final class QuotaViewModel {
             proxyManager.setPort(port)
             await startProxy()
             
-        case .attachToExisting:
-            _ = await proxyManager.attachIfRunning()
-            
         case .quotaOnlyMode:
             OperatingModeManager.shared.setMode(.monitor)
         }

@@ -154,17 +154,15 @@ struct QuotioApp: App {
     
     private func handlePortConflictResolution(_ resolution: ConflictResolution) async {
         switch resolution {
-        case .killProcess(_, _):
-            _ = await viewModel.proxyManager.portChecker.killProcessOnPort(viewModel.proxyManager.port)
-            try? await Task.sleep(nanoseconds: 500_000_000)
+        case .killProcess(let pid, let name):
+            Log.proxy("handlePortConflictResolution: killing process \(name) (pid: \(pid))")
+            let success = await viewModel.proxyManager.portChecker.killProcessOnPort(viewModel.proxyManager.port)
+            Log.proxy("handlePortConflictResolution: killProcessOnPort returned \(success)")
             await viewModel.startProxy()
             
         case .useAlternatePort(let port):
             viewModel.proxyManager.setPort(port)
             await viewModel.startProxy()
-            
-        case .attachToExisting:
-            _ = await viewModel.proxyManager.attachIfRunning()
             
         case .quotaOnlyMode:
             modeManager.setMode(.monitor)
@@ -242,9 +240,7 @@ struct QuotioApp: App {
                 }
                 .sheet(item: $portConflictToShow) { conflict in
                     PortConflictSheet(conflict: conflict) { resolution in
-                        Task {
-                            await handlePortConflictResolution(resolution)
-                        }
+                        await handlePortConflictResolution(resolution)
                     }
                 }
                 .sheet(item: $externalInstanceToShow) { instance in

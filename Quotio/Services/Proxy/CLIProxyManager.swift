@@ -70,29 +70,7 @@ final class CLIProxyManager {
     }
 
     private nonisolated static func killProcessOnPort(_ port: UInt16) {
-        let lsofProcess = Process()
-        lsofProcess.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
-        lsofProcess.arguments = ["-ti", "tcp:\(port)"]
-        
-        let pipe = Pipe()
-        lsofProcess.standardOutput = pipe
-        lsofProcess.standardError = FileHandle.nullDevice
-        
-        do {
-            try lsofProcess.run()
-            lsofProcess.waitUntilExit()
-            
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            guard let output = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  !output.isEmpty else { return }
-            
-            for pidString in output.components(separatedBy: .newlines) {
-                if let pid = Int32(pidString.trimmingCharacters(in: .whitespaces)) {
-                    kill(pid, SIGKILL)
-                }
-            }
-        } catch {
-        }
+        _ = forceKillProcessOnPort(port)
     }
     
     private var process: Process?
@@ -777,7 +755,7 @@ final class CLIProxyManager {
                     proxyStatus.running = true
                     if useBridgeMode {
                         proxyBridge.start()
-                        try await pollUntilHealthy(port: userPort, maxAttempts: 15, initialIntervalMs: 50)
+                        _ = try await pollUntilHealthy(port: userPort, maxAttempts: 15, initialIntervalMs: 50)
                     }
                     return
                     
@@ -1157,30 +1135,7 @@ final class CLIProxyManager {
     /// Synchronous port cleanup for use in detached tasks.
     /// This method is `nonisolated` to allow calling from background threads.
     private nonisolated static func killProcessOnPortSync(_ port: UInt16) {
-        let lsofProcess = Process()
-        lsofProcess.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
-        lsofProcess.arguments = ["-ti", "tcp:\(port)"]
-        
-        let pipe = Pipe()
-        lsofProcess.standardOutput = pipe
-        lsofProcess.standardError = FileHandle.nullDevice
-        
-        do {
-            try lsofProcess.run()
-            lsofProcess.waitUntilExit()
-            
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            guard let output = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  !output.isEmpty else { return }
-            
-            for pidString in output.components(separatedBy: .newlines) {
-                if let pid = Int32(pidString.trimmingCharacters(in: .whitespaces)) {
-                    kill(pid, SIGKILL)
-                }
-            }
-        } catch {
-            // Silent failure - process may not exist
-        }
+        _ = forceKillProcessOnPort(port)
     }
     
     func terminateAuthProcess() {

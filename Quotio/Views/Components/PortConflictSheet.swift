@@ -8,7 +8,7 @@ import AppKit
 
 struct PortConflictSheet: View {
     let conflict: PortConflict
-    let onResolution: (ConflictResolution) -> Void
+    let onResolution: (ConflictResolution) async -> Void
     
     @Environment(\.dismiss) private var dismiss
     @State private var isProcessing = false
@@ -236,7 +236,6 @@ struct PortConflictSheet: View {
         switch resolution {
         case .killProcess: return .red
         case .useAlternatePort: return .blue
-        case .attachToExisting: return .green
         case .quotaOnlyMode: return .orange
         }
     }
@@ -247,8 +246,6 @@ struct PortConflictSheet: View {
             return "conflict.resolution.kill.desc".localized()
         case .useAlternatePort(let port):
             return String(format: "conflict.resolution.usePort.desc".localized(), port)
-        case .attachToExisting:
-            return "conflict.resolution.attach.desc".localized()
         case .quotaOnlyMode:
             return "conflict.resolution.quotaOnly.desc".localized()
         }
@@ -285,8 +282,10 @@ struct PortConflictSheet: View {
         selectedResolution = resolution
         isProcessing = true
         
-        onResolution(resolution)
-        dismiss()
+        Task {
+            await onResolution(resolution)
+            dismiss()
+        }
     }
 }
 
@@ -300,7 +299,6 @@ struct PortConflictSheet: View {
                 executablePath: "/opt/homebrew/bin/CLIProxyAPI"
             ),
             suggestedResolutions: [
-                .attachToExisting,
                 .killProcess(pid: 12345, processName: "CLIProxyAPI"),
                 .useAlternatePort(suggestedPort: 8318),
                 .quotaOnlyMode
