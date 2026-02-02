@@ -100,6 +100,12 @@ extension String {
         LanguageManager.shared.localized(self)
     }
     
+    @MainActor
+    func localized(_ args: CVarArg...) -> String {
+        let format = LanguageManager.shared.localized(self)
+        return String(format: format, arguments: args)
+    }
+
     /// Nonisolated localization for use in computed properties on enums/structs.
     /// Reads stored preference directly without MainActor isolation.
     nonisolated func localizedStatic() -> String {

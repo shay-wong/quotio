@@ -70,6 +70,32 @@ struct StatsScreen: View {
         }
     }
     
+    // MARK: - Model Distribution from API
+    // Use API data for model distribution chart to match KPI cards data source
+    private var modelDistributionFromAPI: [ModelDistributionItem] {
+        guard let apis = quotaViewModel.usageStats?.usage?.apis else {
+            return viewModel.modelDistribution
+        }
+        
+        // Aggregate models across all API endpoints
+        var modelStats: [String: (requests: Int, tokens: Int)] = [:]
+        for (_, apiUsage) in apis {
+            let models = apiUsage.models
+            for (modelName, usage) in models {
+                let existing = modelStats[modelName] ?? (0, 0)
+                modelStats[modelName] = (
+                    existing.requests + (usage.totalRequests ?? 0),
+                    existing.tokens + (usage.totalTokens ?? 0)
+                )
+            }
+        }
+        
+        return ModelDistributionItem.calculateFromAPIStats(
+            modelStats: modelStats,
+            by: viewModel.distributionMetric
+        )
+    }
+    
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.section) {
@@ -143,8 +169,9 @@ struct StatsScreen: View {
         GeometryReader { geometry in
             HStack(alignment: .top, spacing: Spacing.item) {
                 ModelDistributionChart(
-                    data: viewModel.modelDistribution,
+                    data: modelDistributionFromAPI,
                     metric: viewModel.distributionMetric,
+                    timeRange: viewModel.timeRange,
                     onMetricChange: { viewModel.setDistributionMetric($0) }
                 )
                 .frame(width: (geometry.size.width - Spacing.item) * 0.35)

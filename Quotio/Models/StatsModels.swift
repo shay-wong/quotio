@@ -225,6 +225,52 @@ struct ModelDistributionItem: Identifiable, Sendable {
         }
     }
     
+    /// Calculate distribution from API usage stats (top 10 models)
+    /// Used when API data is available, providing consistent data with KPI cards
+    /// - Parameters:
+    ///   - modelStats: Dictionary of model name to (requests, tokens) tuple from API
+    ///   - metric: Sort and calculate percentage by requests or tokens
+    static func calculateFromAPIStats(
+        modelStats: [String: (requests: Int, tokens: Int)],
+        by metric: DistributionMetric
+    ) -> [ModelDistributionItem] {
+        // Sort by metric and take top 10
+        let sortedModels: [(key: String, value: (requests: Int, tokens: Int))]
+        switch metric {
+        case .requests:
+            sortedModels = Array(modelStats.sorted { $0.value.requests > $1.value.requests }.prefix(10))
+        case .tokens:
+            sortedModels = Array(modelStats.sorted { $0.value.tokens > $1.value.tokens }.prefix(10))
+        }
+        
+        // Calculate total for percentage (from top 10 only, matching existing behavior)
+        let total: Double
+        switch metric {
+        case .requests:
+            total = Double(sortedModels.reduce(0) { $0 + $1.value.requests })
+        case .tokens:
+            total = Double(sortedModels.reduce(0) { $0 + $1.value.tokens })
+        }
+        
+        return sortedModels.enumerated().map { index, pair in
+            let percentage: Double
+            switch metric {
+            case .requests:
+                percentage = total > 0 ? Double(pair.value.requests) / total * 100 : 0
+            case .tokens:
+                percentage = total > 0 ? Double(pair.value.tokens) / total * 100 : 0
+            }
+            
+            return ModelDistributionItem(
+                model: pair.key,
+                requestCount: pair.value.requests,
+                tokenCount: pair.value.tokens,
+                percentage: percentage,
+                colorIndex: index
+            )
+        }
+    }
+    
     enum DistributionMetric: String, CaseIterable, Identifiable {
         case requests
         case tokens
