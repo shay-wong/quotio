@@ -28,9 +28,9 @@ struct DashboardScreen: View {
     
     private var isSetupComplete: Bool {
         viewModel.proxyManager.isBinaryInstalled &&
-        viewModel.proxyManager.proxyStatus.running &&
-        !viewModel.authFiles.isEmpty &&
-        viewModel.agentSetupViewModel.agentStatuses.contains(where: { $0.configured })
+            viewModel.proxyManager.proxyStatus.running &&
+            !viewModel.authFiles.isEmpty &&
+            viewModel.agentSetupViewModel.agentStatuses.contains(where: { $0.configured })
     }
     
     /// Check if we should show main content
@@ -132,7 +132,7 @@ struct DashboardScreen: View {
             allowedContentTypes: [.json],
             allowsMultipleSelection: false
         ) { result in
-            if case .success(let urls) = result, let url = urls.first {
+            if case let .success(urls) = result, let url = urls.first {
                 Task {
                     await viewModel.importVertexServiceAccount(url: url)
                     await viewModel.refreshData()
@@ -158,6 +158,7 @@ struct DashboardScreen: View {
             kpiSection
             providerSection
             endpointSection
+            managementPanelSection
             tunnelSection
         }
         .animation(.easeInOut(duration: 0.3), value: showGettingStarted)
@@ -283,7 +284,7 @@ struct DashboardScreen: View {
         ContentUnavailableView {
             Label("dashboard.remoteDisconnected".localized(), systemImage: "network.slash")
         } description: {
-            if case .error(let message) = modeManager.connectionStatus {
+            if case let .error(message) = modeManager.connectionStatus {
                 Text(message)
             } else {
                 Text("dashboard.remoteDisconnectedDesc".localized())
@@ -591,7 +592,7 @@ struct DashboardScreen: View {
                 isCompleted: viewModel.agentSetupViewModel.agentStatuses.contains(where: { $0.configured }),
                 isLoading: isProxyLoading && !viewModel.agentSetupViewModel.agentStatuses.contains(where: { $0.configured }),
                 actionLabel: viewModel.agentSetupViewModel.agentStatuses.contains(where: { $0.configured }) ? nil : (isProxyRunning ? "agents.configure".localized() : nil)
-            )
+            ),
         ]
     }
     
@@ -737,6 +738,43 @@ struct DashboardScreen: View {
             }
         } label: {
             Label("dashboard.apiEndpoint".localized(), systemImage: "link")
+        }
+    }
+    
+    /// The display management panel URL
+    private var displayManagementPanel: String {
+        return viewModel.proxyManager.clientEndpoint + "/management.html"
+    }
+    
+    private var managementPanelSection: some View {
+        GroupBox {
+            HStack {
+                Text(displayManagementPanel)
+                    .font(.system(.body, design: .monospaced))
+                    .textSelection(.enabled)
+
+                Spacer()
+
+                Button {
+                    if let url = URL(string: displayManagementPanel) {
+                        NSWorkspace.shared.open(url)
+                    }
+                } label: {
+                    Image(systemName: "safari")
+                }
+                .buttonStyle(.bordered)
+                .help("dashboard.managementPanel.open".localized())
+
+                Button {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(displayManagementPanel, forType: .string)
+                } label: {
+                    Image(systemName: "doc.on.doc")
+                }
+                .buttonStyle(.bordered)
+            }
+        } label: {
+            Label("dashboard.managementPanel".localized(), systemImage: "globe")
         }
     }
     
