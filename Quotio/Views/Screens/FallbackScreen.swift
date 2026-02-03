@@ -15,6 +15,11 @@ struct FallbackScreen: View {
     @State private var addingEntryToModelId: UUID?
     @State private var showReconfigureAlert = false
     @State private var showDuplicateNameAlert = false
+    @State private var showBackupAlert = false
+    @State private var showImportSheet = false
+    @State private var showExportSheet = false
+    @State private var importText = ""
+    @State private var importError: String?
     @State private var previousFallbackEnabled: Bool?
 
     /// Check if Bridge Mode is enabled
@@ -96,6 +101,12 @@ struct FallbackScreen: View {
                 onAddEntry: { provider, modelName in
                     fallbackSettings.addFallbackEntry(to: model.id, provider: provider, modelName: modelName)
                 },
+                onToggleEntry: { entryId in
+                    fallbackSettings.toggleFallbackEntry(in: model.id, entryId: entryId)
+                },
+                onSetEntriesEnabled: { entryIds, enabled in
+                    fallbackSettings.setFallbackEntriesEnabled(in: model.id, entryIds: entryIds, enabled: enabled)
+                },
                 onDeleteEntries: { entryIds in
                     for entryId in entryIds {
                         fallbackSettings.removeFallbackEntry(from: model.id, entryId: entryId)
@@ -124,6 +135,55 @@ struct FallbackScreen: View {
         } message: {
             Text("fallback.duplicateNameMessage".localized())
         }
+        // Alert when backup was created due to decode failure
+        .alert("fallback.backupCreated".localized(), isPresented: $showBackupAlert) {
+            Button("action.ok".localized(), role: .cancel) {
+                fallbackSettings.backupAlertMessage = nil
+            }
+        } message: {
+            if let path = fallbackSettings.backupAlertMessage {
+                Text("fallback.backupCreatedMessage".localized(path))
+            }
+        }
+        .onAppear {
+            if fallbackSettings.backupAlertMessage != nil {
+                showBackupAlert = true
+            }
+        }
+        // Import sheet
+        .sheet(isPresented: $showImportSheet) {
+            ImportExportSheet(
+                mode: .import,
+                text: $importText,
+                error: $importError,
+                onImport: {
+                    if fallbackSettings.importConfiguration(from: importText) {
+                        showImportSheet = false
+                        importText = ""
+                        importError = nil
+                    } else {
+                        importError = "fallback.importError".localized()
+                    }
+                },
+                onDismiss: {
+                    showImportSheet = false
+                    importText = ""
+                    importError = nil
+                }
+            )
+        }
+        // Export sheet
+        .sheet(isPresented: $showExportSheet) {
+            ImportExportSheet(
+                mode: .export,
+                text: .constant(fallbackSettings.exportConfiguration() ?? ""),
+                error: .constant(nil),
+                onImport: {},
+                onDismiss: {
+                    showExportSheet = false
+                }
+            )
+        }
     }
 
     // MARK: - Load Models
@@ -141,35 +201,52 @@ struct FallbackScreen: View {
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-        // Refresh button
-        ToolbarItem(placement: .primaryAction) {
-            Button {
-                Task {
-                    await viewModel.agentSetupViewModel.loadModels(forceRefresh: true)
-                }
-            } label: {
-                Image(systemName: "arrow.clockwise")
-                    .opacity(viewModel.agentSetupViewModel.isFetchingModels ? 0 : 1)
-                    .overlay {
-                        if viewModel.agentSetupViewModel.isFetchingModels {
-                            ProgressView()
-                                .scaleEffect(0.7)
-                        }
+        ToolbarItemGroup(placement: .primaryAction) {
+            HStack(spacing: 4) {
+                Menu {
+                    Button {
+                        showImportSheet = true
+                    } label: {
+                        Label("fallback.import".localized(), systemImage: "square.and.arrow.down")
                     }
-            }
-            .help("fallback.refreshModels".localized())
-            .disabled(!viewModel.proxyManager.proxyStatus.running || viewModel.agentSetupViewModel.isFetchingModels)
-        }
 
-        // Add virtual model button
-        ToolbarItem(placement: .primaryAction) {
-            Button {
-                showAddVirtualModelSheet = true
-            } label: {
-                Image(systemName: "plus")
+                    Button {
+                        showExportSheet = true
+                    } label: {
+                        Label("fallback.export".localized(), systemImage: "square.and.arrow.up")
+                    }
+                    .disabled(fallbackSettings.virtualModels.isEmpty)
+                } label: {
+                    Image(systemName: "square.and.arrow.up.on.square")
+                }
+                .menuStyle(.automatic)
+                .menuIndicator(.hidden)
+
+                Button {
+                    Task {
+                        await viewModel.agentSetupViewModel.loadModels(forceRefresh: true)
+                    }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .opacity(viewModel.agentSetupViewModel.isFetchingModels ? 0 : 1)
+                        .overlay {
+                            if viewModel.agentSetupViewModel.isFetchingModels {
+                                ProgressView()
+                                    .scaleEffect(0.7)
+                            }
+                        }
+                }
+                .help("fallback.refreshModels".localized())
+                .disabled(!viewModel.proxyManager.proxyStatus.running || viewModel.agentSetupViewModel.isFetchingModels)
+
+                Button {
+                    showAddVirtualModelSheet = true
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .help("fallback.addVirtualModel".localized())
+                .disabled(!fallbackSettings.isEnabled)
             }
-            .help("fallback.addVirtualModel".localized())
-            .disabled(!fallbackSettings.isEnabled)
         }
     }
 
@@ -315,6 +392,9 @@ struct FallbackScreen: View {
                         onToggle: {
                             fallbackSettings.toggleVirtualModel(id: model.id)
                         },
+                        onEnableAllEntries: {
+                            fallbackSettings.enableAllEntries(in: model.id)
+                        },
                         onEdit: {
                             editingVirtualModel = model
                         },
@@ -326,6 +406,9 @@ struct FallbackScreen: View {
                         },
                         onAddEntry: {
                             addingEntryToModelId = model.id
+                        },
+                        onToggleEntry: { entryId in
+                            fallbackSettings.toggleFallbackEntry(in: model.id, entryId: entryId)
                         },
                         onDeleteEntry: { entryId in
                             fallbackSettings.removeFallbackEntry(from: model.id, entryId: entryId)
@@ -409,10 +492,12 @@ struct VirtualModelRow: View {
     let model: VirtualModel
     let isGlobalEnabled: Bool
     let onToggle: () -> Void
+    let onEnableAllEntries: () -> Void
     let onEdit: () -> Void
     let onEditGroup: () -> Void
     let onDelete: () -> Void
     let onAddEntry: () -> Void
+    let onToggleEntry: (UUID) -> Void
     let onDeleteEntry: (UUID) -> Void
     let onMoveEntry: (IndexSet, Int) -> Void
 
@@ -420,7 +505,25 @@ struct VirtualModelRow: View {
     @State private var showDeleteConfirmation = false
 
     private var isEffectivelyEnabled: Bool {
-        isGlobalEnabled && model.isEnabled
+        isGlobalEnabled && model.isEffectivelyEnabled
+    }
+
+    private var showAllEntriesDisabledBadge: Bool {
+        !model.fallbackEntries.isEmpty && !model.hasEnabledEntries
+    }
+
+    private var toggleIconName: String {
+        if showAllEntriesDisabledBadge {
+            return "circle"
+        }
+        return model.isEnabled ? "checkmark.circle.fill" : "circle"
+    }
+
+    private var toggleIconColor: Color {
+        if showAllEntriesDisabledBadge {
+            return .orange // Warning color when all entries disabled
+        }
+        return isEffectivelyEnabled && isGlobalEnabled ? .green : .secondary
     }
 
     var body: some View {
@@ -429,7 +532,10 @@ struct VirtualModelRow: View {
             ForEach(model.sortedEntries) { entry in
                 FallbackEntryRow(
                     entry: entry,
-                    isEnabled: isEffectivelyEnabled,
+                    isEnabled: isGlobalEnabled && model.isEnabled,
+                    onToggle: {
+                        onToggleEntry(entry.id)
+                    },
                     onDelete: {
                         onDeleteEntry(entry.id)
                     }
@@ -468,6 +574,14 @@ struct VirtualModelRow: View {
                                 .background(Color.secondary.opacity(0.2))
                                 .foregroundStyle(.secondary)
                                 .clipShape(Capsule())
+                        } else if showAllEntriesDisabledBadge {
+                            Text("fallback.allEntriesDisabled".localized())
+                                .font(.caption2)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.orange.opacity(0.2))
+                                .foregroundStyle(.orange)
+                                .clipShape(Capsule())
                         }
                     }
 
@@ -480,41 +594,45 @@ struct VirtualModelRow: View {
 
                 // Toggle button
                 Button {
-                    onToggle()
+                    if showAllEntriesDisabledBadge {
+                        onEnableAllEntries()
+                    } else {
+                        onToggle()
+                    }
                 } label: {
-                    Image(systemName: model.isEnabled ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(model.isEnabled && isGlobalEnabled ? .green : .secondary)
+                    Image(systemName: toggleIconName)
+                        .foregroundStyle(toggleIconColor)
                 }
                 .buttonStyle(.plain)
                 .disabled(!isGlobalEnabled)
             }
-        }
-        .contextMenu {
-            Button {
-                onEdit()
-            } label: {
-                Label("action.rename".localized(), systemImage: "pencil")
-            }
+            .contextMenu {
+                Button {
+                    onEdit()
+                } label: {
+                    Label("action.rename".localized(), systemImage: "pencil")
+                }
 
-            Button {
-                onEditGroup()
-            } label: {
-                Label("fallback.editGroup".localized(), systemImage: "square.and.pencil")
-            }
+                Button {
+                    onEditGroup()
+                } label: {
+                    Label("fallback.editGroup".localized(), systemImage: "square.and.pencil")
+                }
 
-            Button {
-                onToggle()
-            } label: {
-                Label(model.isEnabled ? "fallback.disable".localized() : "fallback.enable".localized(),
-                      systemImage: model.isEnabled ? "xmark.circle" : "checkmark.circle")
-            }
+                Button {
+                    onToggle()
+                } label: {
+                    Label(model.isEnabled ? "fallback.disable".localized() : "fallback.enable".localized(),
+                          systemImage: model.isEnabled ? "xmark.circle" : "checkmark.circle")
+                }
 
-            Divider()
+                Divider()
 
-            Button(role: .destructive) {
-                showDeleteConfirmation = true
-            } label: {
-                Label("action.delete".localized(), systemImage: "trash")
+                Button(role: .destructive) {
+                    showDeleteConfirmation = true
+                } label: {
+                    Label("action.delete".localized(), systemImage: "trash")
+                }
             }
         }
         .confirmationDialog("fallback.deleteConfirm".localized(), isPresented: $showDeleteConfirmation) {
@@ -533,9 +651,14 @@ struct VirtualModelRow: View {
 struct FallbackEntryRow: View {
     let entry: FallbackEntry
     let isEnabled: Bool
+    let onToggle: () -> Void
     let onDelete: () -> Void
 
     @State private var showDeleteConfirmation = false
+
+    private var isEntryEffectivelyEnabled: Bool {
+        isEnabled && entry.isEnabled
+    }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -543,20 +666,32 @@ struct FallbackEntryRow: View {
             Text("\(entry.priority)")
                 .font(.caption.bold())
                 .frame(width: 20, height: 20)
-                .background(isEnabled ? entry.provider.color.opacity(0.2) : Color.secondary.opacity(0.1))
-                .foregroundStyle(isEnabled ? entry.provider.color : .secondary)
+                .background(isEntryEffectivelyEnabled ? entry.provider.color.opacity(0.2) : Color.secondary.opacity(0.1))
+                .foregroundStyle(isEntryEffectivelyEnabled ? entry.provider.color : .secondary)
                 .clipShape(Circle())
 
             // Provider icon
             ProviderIcon(provider: entry.provider, size: 24)
-                .opacity(isEnabled ? 1 : 0.5)
+                .opacity(isEntryEffectivelyEnabled ? 1 : 0.5)
 
             // Entry info
             VStack(alignment: .leading, spacing: 2) {
-                Text(entry.provider.displayName)
-                    .font(.subheadline)
-                    .fontWeight(.medium)
-                    .foregroundStyle(isEnabled ? .primary : .secondary)
+                HStack(spacing: 6) {
+                    Text(entry.provider.displayName)
+                        .font(.subheadline)
+                        .fontWeight(.medium)
+                        .foregroundStyle(isEntryEffectivelyEnabled ? .primary : .secondary)
+
+                    if !entry.isEnabled {
+                        Text("fallback.disabled".localized())
+                            .font(.caption2)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.secondary.opacity(0.2))
+                            .foregroundStyle(.secondary)
+                            .clipShape(Capsule())
+                    }
+                }
 
                 Text(entry.modelId)
                     .font(.caption)
@@ -565,6 +700,16 @@ struct FallbackEntryRow: View {
             }
 
             Spacer()
+
+            // Toggle button
+            Button {
+                onToggle()
+            } label: {
+                Image(systemName: entry.isEnabled ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(entry.isEnabled && isEnabled ? .green : .secondary)
+            }
+            .buttonStyle(.plain)
+            .disabled(!isEnabled)
 
             // Delete button
             Button {
@@ -577,6 +722,22 @@ struct FallbackEntryRow: View {
         }
         .padding(.vertical, 4)
         .padding(.leading, 8)
+        .contextMenu {
+            Button {
+                onToggle()
+            } label: {
+                Label(entry.isEnabled ? "fallback.disableEntry".localized() : "fallback.enableEntry".localized(),
+                      systemImage: entry.isEnabled ? "xmark.circle" : "checkmark.circle")
+            }
+
+            Divider()
+
+            Button(role: .destructive) {
+                showDeleteConfirmation = true
+            } label: {
+                Label("action.delete".localized(), systemImage: "trash")
+            }
+        }
         .confirmationDialog("fallback.deleteEntryConfirm".localized(), isPresented: $showDeleteConfirmation) {
             Button("action.delete".localized(), role: .destructive) {
                 onDelete()

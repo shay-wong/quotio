@@ -63,12 +63,28 @@ struct FallbackEntry: Codable, Identifiable, Hashable, Sendable {
     let provider: AIProvider
     let modelId: String
     var priority: Int
+    var isEnabled: Bool
 
-    init(id: UUID = UUID(), provider: AIProvider, modelId: String, priority: Int) {
+    init(id: UUID = UUID(), provider: AIProvider, modelId: String, priority: Int, isEnabled: Bool = true) {
         self.id = id
         self.provider = provider
         self.modelId = modelId
         self.priority = priority
+        self.isEnabled = isEnabled
+    }
+
+    // Backward compatible decoding: isEnabled defaults to true if missing in old data
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        provider = try container.decode(AIProvider.self, forKey: .provider)
+        modelId = try container.decode(String.self, forKey: .modelId)
+        priority = try container.decode(Int.self, forKey: .priority)
+        isEnabled = try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, provider, modelId, priority, isEnabled
     }
 
     /// Display name for UI
@@ -100,6 +116,16 @@ struct VirtualModel: Codable, Identifiable, Hashable, Sendable {
     /// Get entries sorted by priority
     var sortedEntries: [FallbackEntry] {
         fallbackEntries.sorted { $0.priority < $1.priority }
+    }
+
+    /// Check if any entry is enabled
+    var hasEnabledEntries: Bool {
+        fallbackEntries.contains { $0.isEnabled }
+    }
+
+    /// Effective enabled state: model is enabled AND has at least one enabled entry
+    var isEffectivelyEnabled: Bool {
+        isEnabled && hasEnabledEntries
     }
 
     /// Add a new entry at the end of the chain

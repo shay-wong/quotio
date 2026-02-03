@@ -4,6 +4,7 @@
 //
 
 import SwiftUI
+import UniformTypeIdentifiers
 
 // MARK: - Virtual Model Sheet
 
@@ -375,6 +376,8 @@ struct EditVirtualModelSheet: View {
     let availableModels: [AvailableModel]
     let getEntries: () -> [FallbackEntry]
     let onAddEntry: (AIProvider, String) -> Void
+    let onToggleEntry: (UUID) -> Void
+    let onSetEntriesEnabled: (Set<UUID>, Bool) -> Void
     let onDeleteEntries: (Set<UUID>) -> Void
     let onMoveEntry: (IndexSet, Int) -> Void
     let onDismiss: () -> Void
@@ -392,9 +395,18 @@ struct EditVirtualModelSheet: View {
         return .partial
     }
 
+    private var selectedEntriesAllEnabled: Bool {
+        let selectedEntries = entries.filter { selectedEntryIds.contains($0.id) }
+        return selectedEntries.allSatisfy { $0.isEnabled }
+    }
+
+    private var selectedEntriesAllDisabled: Bool {
+        let selectedEntries = entries.filter { selectedEntryIds.contains($0.id) }
+        return selectedEntries.allSatisfy { !$0.isEnabled }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            // Header
             VStack(spacing: 8) {
                 Image(systemName: "square.and.pencil")
                     .font(.system(size: 48))
@@ -412,9 +424,7 @@ struct EditVirtualModelSheet: View {
 
             Divider()
 
-            // Entry list
             VStack(spacing: 0) {
-                // Header with select-all and count
                 HStack {
                     Button {
                         toggleSelectAll()
@@ -435,19 +445,49 @@ struct EditVirtualModelSheet: View {
                     Spacer()
 
                     if !selectedEntryIds.isEmpty {
-                        Button(role: .destructive) {
-                            onDeleteEntries(selectedEntryIds)
-                            selectedEntryIds.removeAll()
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: "trash")
-                                Text("\(selectedEntryIds.count)")
+                        HStack(spacing: 8) {
+                            if !selectedEntriesAllEnabled {
+                                Button {
+                                    onSetEntriesEnabled(selectedEntryIds, true)
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "checkmark.circle")
+                                        Text("fallback.enableSelected".localized())
+                                    }
+                                    .font(.caption)
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
                             }
-                            .font(.caption)
+
+                            if !selectedEntriesAllDisabled {
+                                Button {
+                                    onSetEntriesEnabled(selectedEntryIds, false)
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "xmark.circle")
+                                        Text("fallback.disableSelected".localized())
+                                    }
+                                    .font(.caption)
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            }
+
+                            Button(role: .destructive) {
+                                onDeleteEntries(selectedEntryIds)
+                                selectedEntryIds.removeAll()
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "trash")
+                                    Text("\(selectedEntryIds.count)")
+                                }
+                                .font(.caption)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(.red)
+                            .controlSize(.small)
                         }
-                        .buttonStyle(.borderedProminent)
-                        .tint(.red)
-                        .controlSize(.small)
                     }
                 }
                 .padding(.horizontal, 16)
@@ -485,16 +525,30 @@ struct EditVirtualModelSheet: View {
                                     Text("\(entry.priority)")
                                         .font(.caption.bold())
                                         .frame(width: 20, height: 20)
-                                        .background(entry.provider.color.opacity(0.2))
-                                        .foregroundStyle(entry.provider.color)
+                                        .background(entry.isEnabled ? entry.provider.color.opacity(0.2) : Color.secondary.opacity(0.1))
+                                        .foregroundStyle(entry.isEnabled ? entry.provider.color : .secondary)
                                         .clipShape(Circle())
 
                                     ProviderIcon(provider: entry.provider, size: 24)
+                                        .opacity(entry.isEnabled ? 1 : 0.5)
 
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(entry.provider.displayName)
-                                            .font(.subheadline)
-                                            .fontWeight(.medium)
+                                        HStack(spacing: 6) {
+                                            Text(entry.provider.displayName)
+                                                .font(.subheadline)
+                                                .fontWeight(.medium)
+                                                .foregroundStyle(entry.isEnabled ? .primary : .secondary)
+
+                                            if !entry.isEnabled {
+                                                Text("fallback.disabled".localized())
+                                                    .font(.caption2)
+                                                    .padding(.horizontal, 6)
+                                                    .padding(.vertical, 2)
+                                                    .background(Color.secondary.opacity(0.2))
+                                                    .foregroundStyle(.secondary)
+                                                    .clipShape(Capsule())
+                                            }
+                                        }
                                         Text(entry.modelId)
                                             .font(.caption)
                                             .foregroundStyle(.tertiary)
@@ -502,6 +556,14 @@ struct EditVirtualModelSheet: View {
                                     }
 
                                     Spacer()
+
+                                    Button {
+                                        onToggleEntry(entry.id)
+                                    } label: {
+                                        Image(systemName: entry.isEnabled ? "checkmark.circle.fill" : "circle")
+                                            .foregroundStyle(entry.isEnabled ? .green : .secondary)
+                                    }
+                                    .buttonStyle(.plain)
                                 }
                                 .padding(.vertical, 4)
                             }
@@ -520,7 +582,6 @@ struct EditVirtualModelSheet: View {
 
             Divider()
 
-            // Buttons
             HStack(spacing: 12) {
                 Button {
                     showAddSheet = true
@@ -538,7 +599,7 @@ struct EditVirtualModelSheet: View {
             }
             .padding(20)
         }
-        .frame(width: 520, height: 520)
+        .frame(width: 560, height: 560)
         .sheet(isPresented: $showAddSheet) {
             AddFallbackEntrySheet(
                 virtualModelId: virtualModelId,
@@ -571,17 +632,194 @@ struct EditVirtualModelSheet: View {
             selectedEntryIds.insert(entryId)
         }
     }
+}
 
-    private func binding(for entryId: UUID) -> Binding<Bool> {
-        Binding(
-            get: { selectedEntryIds.contains(entryId) },
-            set: { isSelected in
-                if isSelected {
-                    selectedEntryIds.insert(entryId)
-                } else {
-                    selectedEntryIds.remove(entryId)
+// MARK: - Import/Export Mode
+
+enum ImportExportMode {
+    case `import`, export
+
+    var title: String {
+        switch self {
+        case .import: return "fallback.import".localized()
+        case .export: return "fallback.export".localized()
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .import: return "square.and.arrow.down"
+        case .export: return "square.and.arrow.up"
+        }
+    }
+}
+
+// MARK: - Import/Export Sheet
+
+struct ImportExportSheet: View {
+    let mode: ImportExportMode
+    @Binding var text: String
+    @Binding var error: String?
+    let onImport: () -> Void
+    let onDismiss: () -> Void
+
+    @FocusState private var isTextEditorFocused: Bool
+
+    var body: some View {
+        VStack(spacing: 24) {
+            // Header
+            VStack(spacing: 12) {
+                ZStack {
+                    Circle()
+                        .fill(mode == .import ? Color.green.opacity(0.1) : Color.blue.opacity(0.1))
+                        .frame(width: 80, height: 80)
+                    
+                    Image(systemName: mode.icon)
+                        .font(.system(size: 40))
+                        .foregroundStyle(mode == .import ? .green : .blue)
+                }
+
+                VStack(spacing: 4) {
+                    Text(mode.title)
+                        .font(.title2)
+                        .fontWeight(.bold)
+
+                    Text(mode == .import ? "fallback.importDescription".localized() : "fallback.exportDescription".localized())
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
                 }
             }
-        )
+
+            // Content Area
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("JSON")
+                        .font(.subheadline)
+                        .fontWeight(.bold)
+                        .foregroundStyle(.secondary)
+                    
+                    Spacer()
+                    
+                    if mode == .import {
+                        Button {
+                            importFromFile()
+                        } label: {
+                            Label("fallback.browseFile".localized(), systemImage: "doc.badge.plus")
+                                .font(.caption)
+                                .fontWeight(.medium)
+                        }
+                        .buttonStyle(.link)
+                    }
+                }
+
+                Group {
+                    if mode == .import {
+                        TextEditor(text: $text)
+                            .font(.system(.body, design: .monospaced))
+                            .frame(height: 220)
+                            .scrollContentBackground(.hidden)
+                            .padding(12)
+                            .focused($isTextEditorFocused)
+                    } else {
+                        ScrollView {
+                            Text(text)
+                                .font(.system(.body, design: .monospaced))
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(12)
+                        }
+                        .frame(height: 220)
+                    }
+                }
+                .background(Color(.controlBackgroundColor))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12)
+                        .stroke(Color.secondary.opacity(0.2), lineWidth: 1)
+                )
+
+                if let error = error {
+                    HStack(spacing: 6) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                        Text(error)
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .padding(.horizontal, 4)
+                }
+            }
+            .frame(maxWidth: .infinity)
+
+            // Actions
+            HStack(spacing: 12) {
+                Button("action.cancel".localized()) {
+                    onDismiss()
+                }
+                .buttonStyle(.bordered)
+
+                Spacer()
+
+                if mode == .import {
+                    Button("fallback.importAction".localized()) {
+                        onImport()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                } else {
+                    Button("fallback.saveToFile".localized()) {
+                        saveToFile()
+                    }
+                    .buttonStyle(.bordered)
+
+                    Button("fallback.copyToClipboard".localized()) {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(text, forType: .string)
+                        onDismiss()
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+            }
+        }
+        .padding(32)
+        .frame(width: 560)
+        .onAppear {
+            if mode == .import {
+                isTextEditorFocused = true
+            }
+        }
+    }
+
+    private func importFromFile() {
+        let openPanel = NSOpenPanel()
+        openPanel.allowedContentTypes = [.json]
+        openPanel.allowsMultipleSelection = false
+        openPanel.canChooseDirectories = false
+        openPanel.canChooseFiles = true
+        openPanel.title = "fallback.browseFile".localized()
+
+        if openPanel.runModal() == .OK, let url = openPanel.url {
+            do {
+                let content = try String(contentsOf: url, encoding: .utf8)
+                text = content
+                self.error = nil
+            } catch {
+                self.error = "fallback.importError".localized()
+            }
+        }
+    }
+
+    private func saveToFile() {
+        let savePanel = NSSavePanel()
+        savePanel.allowedContentTypes = [.json]
+        savePanel.nameFieldStringValue = "fallback_configuration.json"
+        savePanel.title = "fallback.saveToFile".localized()
+
+        if savePanel.runModal() == .OK, let url = savePanel.url {
+            do {
+                try text.write(to: url, atomically: true, encoding: .utf8)
+                onDismiss()
+            } catch { }
+        }
     }
 }

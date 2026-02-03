@@ -55,6 +55,9 @@ final class FallbackSettingsManager {
     /// Callback when configuration changes
     var onConfigurationChanged: ((FallbackConfiguration) -> Void)?
 
+    /// Alert message to show when backup is created (set by init, cleared after display)
+    var backupAlertMessage: String?
+
     // MARK: - Route State Cache (Runtime only, not persisted)
 
     /// Current route state for each virtual model (keyed by model name) - for UI display
@@ -74,11 +77,48 @@ final class FallbackSettingsManager {
     nonisolated static let cacheExpirationSeconds: TimeInterval = 3600
 
     private init() {
-        if let data = defaults.data(forKey: configurationKey),
-           let decoded = try? JSONDecoder().decode(FallbackConfiguration.self, from: data) {
-            self.configuration = decoded
+        if let data = defaults.data(forKey: configurationKey) {
+            do {
+                let decoded = try JSONDecoder().decode(FallbackConfiguration.self, from: data)
+                self.configuration = decoded
+            } catch {
+                // Decode failed - backup raw data before resetting
+                let backupPath = Self.backupConfiguration(data: data)
+                self.configuration = FallbackConfiguration()
+                if let path = backupPath {
+                    self.backupAlertMessage = path
+                }
+            }
         } else {
             self.configuration = FallbackConfiguration()
+        }
+    }
+
+    // MARK: - Backup Support
+
+    private static var backupDirectory: URL {
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        return appSupport.appendingPathComponent("Quotio", isDirectory: true)
+    }
+
+    private static func backupConfiguration(data: Data) -> String? {
+        let fileManager = FileManager.default
+        let backupDir = backupDirectory
+
+        do {
+            if !fileManager.fileExists(atPath: backupDir.path) {
+                try fileManager.createDirectory(at: backupDir, withIntermediateDirectories: true)
+            }
+
+            let dateFormatter = DateFormatter()
+            dateFormatter.dateFormat = "yyyyMMdd_HHmmss"
+            let timestamp = dateFormatter.string(from: Date())
+            let backupFile = backupDir.appendingPathComponent("fallback_backup_\(timestamp).json")
+
+            try data.write(to: backupFile)
+            return backupFile.path
+        } catch {
+            return nil
         }
     }
 
@@ -208,6 +248,47 @@ final class FallbackSettingsManager {
         configuration.virtualModels[index].moveEntry(from: source, to: destination)
 
         // Clear cached route state when order changes (cached index may be invalid)
+        clearRouteState(for: virtualModelName)
+    }
+
+    /// Toggle fallback entry enabled state
+    func toggleFallbackEntry(in modelId: UUID, entryId: UUID) {
+        guard let modelIndex = configuration.virtualModels.firstIndex(where: { $0.id == modelId }),
+              let entryIndex = configuration.virtualModels[modelIndex].fallbackEntries.firstIndex(where: { $0.id == entryId }) else { return }
+        let virtualModelName = configuration.virtualModels[modelIndex].name
+        configuration.virtualModels[modelIndex].fallbackEntries[entryIndex].isEnabled.toggle()
+
+        // Clear cached route state when entry enabled state changes
+        clearRouteState(for: virtualModelName)
+    }
+
+/// Set enabled state for multiple fallback entries
+    func setFallbackEntriesEnabled(in modelId: UUID, entryIds: Set<UUID>, enabled: Bool) {
+        guard let modelIndex = configuration.virtualModels.firstIndex(where: { $0.id == modelId }) else { return }
+        let virtualModelName = configuration.virtualModels[modelIndex].name
+
+        for entryId in entryIds {
+            if let entryIndex = configuration.virtualModels[modelIndex].fallbackEntries.firstIndex(where: { $0.id == entryId }) {
+                configuration.virtualModels[modelIndex].fallbackEntries[entryIndex].isEnabled = enabled
+            }
+        }
+
+        clearRouteState(for: virtualModelName)
+    }
+
+    /// Enable all entries in a virtual model (also enables the model itself if disabled)
+    func enableAllEntries(in modelId: UUID) {
+        guard let modelIndex = configuration.virtualModels.firstIndex(where: { $0.id == modelId }) else { return }
+        let virtualModelName = configuration.virtualModels[modelIndex].name
+
+        if !configuration.virtualModels[modelIndex].isEnabled {
+            configuration.virtualModels[modelIndex].isEnabled = true
+        }
+
+        for entryIndex in configuration.virtualModels[modelIndex].fallbackEntries.indices {
+            configuration.virtualModels[modelIndex].fallbackEntries[entryIndex].isEnabled = true
+        }
+
         clearRouteState(for: virtualModelName)
     }
 
