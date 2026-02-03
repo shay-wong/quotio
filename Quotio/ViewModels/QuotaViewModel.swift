@@ -283,6 +283,19 @@ final class QuotaViewModel {
         
         if proxyReady {
             setupAPIClient()
+            
+            // Configure and start usage stats persistence with the persistent apiClient
+            if let client = _apiClient {
+                print("[QuotaViewModel] Configuring UsageStatsPersistenceManager with apiClient")
+                UsageStatsPersistenceManager.shared.configure(apiClient: client)
+                Task {
+                    await UsageStatsPersistenceManager.shared.onProxyStart()
+                    print("[QuotaViewModel] UsageStatsPersistenceManager started")
+                }
+            } else {
+                print("[QuotaViewModel] WARNING: _apiClient is nil, cannot configure UsageStatsPersistenceManager")
+            }
+            
             startAutoRefresh()
             restartWarmupScheduler()
             requestTracker.start()
@@ -1005,6 +1018,17 @@ final class QuotaViewModel {
             
             try await proxyManager.start()
             setupAPIClient()
+            
+            // Configure and start usage stats persistence with the persistent apiClient
+            if let client = _apiClient {
+                print("[QuotaViewModel] Configuring UsageStatsPersistenceManager with apiClient")
+                UsageStatsPersistenceManager.shared.configure(apiClient: client)
+                await UsageStatsPersistenceManager.shared.onProxyStart()
+                print("[QuotaViewModel] UsageStatsPersistenceManager started")
+            } else {
+                print("[QuotaViewModel] WARNING: _apiClient is nil, cannot configure UsageStatsPersistenceManager")
+            }
+            
             startAutoRefresh()
             restartWarmupScheduler()
             
@@ -1081,7 +1105,7 @@ final class QuotaViewModel {
         }
     }
     
-    func stopProxy() {
+    func stopProxy() async {
         refreshTask?.cancel()
         refreshTask = nil
 
@@ -1094,7 +1118,7 @@ final class QuotaViewModel {
         // Stop RequestTracker
         requestTracker.stop()
         
-        proxyManager.stop()
+        await proxyManager.stop()
         restartWarmupScheduler()
         
         // Invalidate URLSession to close all connections
@@ -1111,7 +1135,7 @@ final class QuotaViewModel {
     
     func toggleProxy() async {
         if proxyManager.proxyStatus.running {
-            stopProxy()
+            await stopProxy()
         } else {
             await startProxy()
         }
@@ -1165,7 +1189,7 @@ final class QuotaViewModel {
         if proxyManager.proxyStatus.running {
             // Proxy process is running but not responding - likely hung
             // Stop and restart
-            stopProxy()
+            await stopProxy()
             try? await Task.sleep(nanoseconds: 1_000_000_000) // 1 second delay
             await startProxy()
         }

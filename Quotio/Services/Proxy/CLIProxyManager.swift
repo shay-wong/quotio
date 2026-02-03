@@ -34,14 +34,18 @@ final class CLIProxyManager {
             UserDefaults.standard.set(newValue, forKey: "allowNetworkAccess")
             ensureConfigExists()
             if newValue {
-                ensureApiKeyExistsInConfig()
+                Task {
+                    await stop()
+                    try? await Task.sleep(nanoseconds: 500000000)
+                    try? await start()
+                }
             }
             updateConfigHost(newValue ? "0.0.0.0" : "127.0.0.1")
             
             // Restart proxy if running to apply changes
             if proxyStatus.running {
                 Task {
-                    stop()
+                    await stop()
                     try? await Task.sleep(nanoseconds: 500000000)
                     try? await start()
                 }
@@ -436,7 +440,7 @@ final class CLIProxyManager {
         }
             
         do {
-            stop()
+            await stop()
             try await Task.sleep(for: .milliseconds(500))
             try await start()
             if !KeychainHelper.saveLocalManagementKey(newKey) {
@@ -963,7 +967,10 @@ final class CLIProxyManager {
         return false
     }
     
-    func stop() {
+    func stop() async {
+        // Export usage stats before stopping
+        await UsageStatsPersistenceManager.shared.onProxyStop()
+        
         terminateAuthProcess()
         stopHealthMonitor()
         
@@ -1009,7 +1016,7 @@ final class CLIProxyManager {
         
         // Small buffer to allow detached task to start killing before state update.
         // This reduces the race condition window when start() is called immediately after.
-        Thread.sleep(forTimeInterval: 0.15)
+        try? await Task.sleep(nanoseconds: 150_000_000)
         
         // Clear alternate port when stopping - next start() will re-evaluate
         actualInternalPort = nil
@@ -1084,7 +1091,7 @@ final class CLIProxyManager {
                 Log.proxy("Max failures reached, auto-restarting proxy...")
                 healthCheckFailures = 0
                 
-                stop()
+                await stop()
                 try? await Task.sleep(nanoseconds: 2000000000)
 
                 do {
@@ -1146,7 +1153,7 @@ final class CLIProxyManager {
     
     func toggle() async throws {
         if proxyStatus.running {
-            stop()
+            await stop()
         } else {
             try await start()
         }
@@ -1781,7 +1788,7 @@ extension CLIProxyManager {
         // Stop the current active proxy if running
         let wasRunning = proxyStatus.running
         if wasRunning {
-            stop()
+            await stop()
         }
         
         // Update the current symlink
@@ -1809,7 +1816,7 @@ extension CLIProxyManager {
         // Stop current proxy
         let wasRunning = proxyStatus.running
         if wasRunning {
-            stop()
+            await stop()
         }
         
         // Delete the problematic current version if different from previous

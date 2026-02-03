@@ -247,6 +247,43 @@ enum RefreshCadence: String, CaseIterable, Identifiable, Codable {
     }
 }
 
+// MARK: - Usage Export Interval
+
+/// Configurable export interval for usage statistics persistence
+enum UsageExportInterval: String, CaseIterable, Identifiable, Codable {
+    case manual
+    case fiveSeconds = "5s"
+    case tenSeconds = "10s"
+    case fifteenSeconds = "15s"
+    case thirtySeconds = "30s"
+    case sixtySeconds = "60s"
+    
+    var id: Self { self }
+    
+    /// Returns the interval in seconds, or nil for manual mode
+    var intervalSeconds: TimeInterval? {
+        switch self {
+        case .manual: return nil
+        case .fiveSeconds: return 5
+        case .tenSeconds: return 10
+        case .fifteenSeconds: return 15
+        case .thirtySeconds: return 30
+        case .sixtySeconds: return 60
+        }
+    }
+    
+    var localizationKey: String {
+        switch self {
+        case .manual: return "settings.usageExport.manual"
+        case .fiveSeconds: return "settings.usageExport.5s"
+        case .tenSeconds: return "settings.usageExport.10s"
+        case .fifteenSeconds: return "settings.usageExport.15s"
+        case .thirtySeconds: return "settings.usageExport.30s"
+        case .sixtySeconds: return "settings.usageExport.60s"
+        }
+    }
+}
+
 // MARK: - Total Usage Calculation Mode
 
 /// Mode for calculating total usage indicators (session vs extra)

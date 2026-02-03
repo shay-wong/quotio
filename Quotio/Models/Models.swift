@@ -471,6 +471,34 @@ nonisolated struct TokenUsage: Codable, Sendable {
     }
 }
 
+// MARK: - Usage Export/Import Responses
+
+nonisolated struct UsageExportResponse: Codable, Sendable {
+    let version: Int
+    let exportedAt: String  // ISO8601 timestamp
+    let usage: UsageData
+    
+    enum CodingKeys: String, CodingKey {
+        case version
+        case exportedAt = "exported_at"
+        case usage
+    }
+}
+
+nonisolated struct UsageImportResponse: Codable, Sendable {
+    let added: Int
+    let skipped: Int
+    let totalRequests: Int
+    let failedRequests: Int  // Count of failed requests
+    
+    enum CodingKeys: String, CodingKey {
+        case added
+        case skipped
+        case totalRequests = "total_requests"
+        case failedRequests = "failed_requests"
+    }
+}
+
 // MARK: - OAuth Flow
 
 nonisolated struct OAuthURLResponse: Codable, Sendable {

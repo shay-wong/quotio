@@ -345,6 +345,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.openMainWindowAndShowConflict(conflict)
             }
         }
+
+        // Handle SIGTERM for graceful shutdown
+        signal(SIGTERM) { _ in
+            DispatchQueue.main.async {
+                UsageStatsPersistenceManager.shared.onAppTerminate()
+            }
+        }
     }
     
     @MainActor
@@ -429,6 +436,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     
     func applicationWillTerminate(_ notification: Notification) {
+        // Export usage stats before termination
+        UsageStatsPersistenceManager.shared.onAppTerminate()
+
         // Stop background polling
         AtomFeedUpdateService.shared.stopPolling()
         

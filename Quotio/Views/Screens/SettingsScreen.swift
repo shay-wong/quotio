@@ -80,6 +80,9 @@ struct SettingsScreen: View {
             // Refresh Cadence
             RefreshCadenceSettingsSection()
             
+            // Usage Export
+            UsageExportSettingsSection()
+            
             // Menu Bar
             MenuBarSettingsSection()
             
@@ -186,7 +189,9 @@ struct OperatingModeSection: View {
     
     private func switchToMode(_ mode: OperatingMode) {
         modeManager.switchMode(to: mode) {
-            viewModel.stopProxy()
+            Task {
+                await viewModel.stopProxy()
+            }
         }
         
         // Re-initialize based on new mode
@@ -1215,6 +1220,27 @@ struct RefreshCadenceSettingsSection: View {
     }
 }
 
+// MARK: - Usage Export Settings Section
+
+private struct UsageExportSettingsSection: View {
+    @AppStorage("usageExportInterval") private var exportInterval: UsageExportInterval = .sixtySeconds
+    
+    var body: some View {
+        Section {
+            Picker("settings.usageExport.title".localized(), selection: $exportInterval) {
+                ForEach(UsageExportInterval.allCases) { interval in
+                    Text(interval.localizationKey.localized())
+                        .tag(interval)
+                }
+            }
+        } footer: {
+            Text("settings.usageExport.footer".localized())
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
 // MARK: - Update Settings Section
 
 struct UpdateSettingsSection: View {
@@ -1679,7 +1705,7 @@ struct ProxyVersionManagerSheet: View {
             do {
                 let wasRunning = proxyManager.proxyStatus.running
                 if wasRunning {
-                    proxyManager.stop()
+                    await proxyManager.stop()
                 }
                 try proxyManager.storageManager.setCurrentVersion(version)
                 if wasRunning {

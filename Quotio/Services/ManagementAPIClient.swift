@@ -232,17 +232,29 @@ actor ManagementAPIClient {
         _ = try await makeRequest("/auth-files?all=true", method: "DELETE")
     }
     
-    func fetchUsageStats() async throws -> UsageStats {
-        Log.api("fetchUsageStats: requesting /usage")
-        let data = try await makeRequest("/usage")
-        let jsonObject = try JSONSerialization.jsonObject(
-            with: data,
-            options: [.fragmentsAllowed]
-        )
-        let stats = try JSONDecoder().decode(UsageStats.self, from: data)
-        Log.api("fetchUsageStats: received usage stats\n\(jsonObject)")
-        return stats
-    }
+     func fetchUsageStats() async throws -> UsageStats {
+         Log.api("fetchUsageStats: requesting /usage")
+         let data = try await makeRequest("/usage")
+         let stats = try JSONDecoder().decode(UsageStats.self, from: data)
+         Log.api("fetchUsageStats: received usage stats")
+         return stats
+     }
+     
+     func exportUsageStats() async throws -> UsageExportResponse {
+         Log.api("exportUsageStats: requesting GET /usage/export")
+         let data = try await makeRequest("/usage/export")
+         let response = try JSONDecoder().decode(UsageExportResponse.self, from: data)
+         Log.api("exportUsageStats: received export response with version=\(response.version)")
+         return response
+     }
+     
+     func importUsageStats(_ data: Data) async throws -> UsageImportResponse {
+         Log.api("importUsageStats: posting to /usage/import")
+         let responseData = try await makeRequest("/usage/import", method: "POST", body: data)
+         let response = try JSONDecoder().decode(UsageImportResponse.self, from: responseData)
+         Log.api("importUsageStats: import completed - added=\(response.added), skipped=\(response.skipped), failed=\(response.failedRequests)")
+         return response
+     }
     
     func getOAuthURL(for provider: AIProvider, projectId: String? = nil) async throws -> OAuthURLResponse {
         var endpoint = provider.oauthEndpoint
