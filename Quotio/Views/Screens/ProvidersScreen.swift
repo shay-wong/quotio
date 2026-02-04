@@ -21,10 +21,10 @@ struct ProvidersScreen: View {
     @State private var showProxyRequiredAlert = false
     @State private var showIDEScanSheet = false
     @State private var showWarpConnectionSheet = false
-    @State private var editingCustomProvider: CustomProvider?
     @State private var editingWarpToken: WarpService.WarpToken?
     @State private var showAddProviderPopover = false
     @State private var switchingAccount: AccountRowData?
+    @State private var editingCustomProvider: CustomProvider?
     @State private var configDifference: CustomProviderService.ConfigDifference?
     @State private var showSyncError = false
     @State private var syncErrorMessage = ""
@@ -179,12 +179,12 @@ struct ProvidersScreen: View {
         }
         .sheet(item: $editingCustomProvider) { provider in
             CustomProviderSheet(provider: provider) { updatedProvider in
+                // Check if provider already exists by ID to determine if we're updating or adding
                 if customProviderService.providers.contains(where: { $0.id == updatedProvider.id }) {
                     customProviderService.updateProvider(updatedProvider)
                 } else {
                     customProviderService.addProvider(updatedProvider)
                 }
-                editingCustomProvider = nil
                 syncCustomProvidersToConfig()
             }
         }
@@ -335,6 +335,9 @@ struct ProvidersScreen: View {
                         onSwitchAccount: provider == .antigravity ? { account in
                             switchingAccount = account
                         } : nil,
+                        onToggleDisabled: { account in
+                            Task { await toggleAccountDisabled(account) }
+                        },
                         isAccountActive: provider == .antigravity ? { account in
                             viewModel.isAntigravityAccountActive(email: account.displayName)
                         } : nil
@@ -455,6 +458,16 @@ struct ProvidersScreen: View {
         // Find the original AuthFile to delete
         if let authFile = viewModel.authFiles.first(where: { $0.id == account.id }) {
             await viewModel.deleteAuthFile(authFile)
+        }
+    }
+
+    private func toggleAccountDisabled(_ account: AccountRowData) async {
+        // Only proxy accounts can be disabled via API
+        guard account.source == .proxy else { return }
+
+        // Find the original AuthFile to toggle
+        if let authFile = viewModel.authFiles.first(where: { $0.id == account.id }) {
+            await viewModel.toggleAuthFileDisabled(authFile)
         }
     }
 

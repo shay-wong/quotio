@@ -33,23 +33,9 @@ final class CLIProxyManager {
         set {
             UserDefaults.standard.set(newValue, forKey: "allowNetworkAccess")
             ensureConfigExists()
-            if newValue {
-                Task {
-                    await stop()
-                    try? await Task.sleep(nanoseconds: 500000000)
-                    try? await start()
-                }
-            }
             updateConfigHost(newValue ? "0.0.0.0" : "127.0.0.1")
-            
             // Restart proxy if running to apply changes
-            if proxyStatus.running {
-                Task {
-                    await stop()
-                    try? await Task.sleep(nanoseconds: 500000000)
-                    try? await start()
-                }
-            }
+            restartProxyIfRunning()
         }
     }
     
@@ -164,6 +150,7 @@ final class CLIProxyManager {
             proxyStatus.port = newValue
             UserDefaults.standard.set(Int(newValue), forKey: "proxyPort")
             updateConfigPort(newValue)
+            restartProxyIfRunning()
         }
     }
     
@@ -223,7 +210,28 @@ final class CLIProxyManager {
         
         ensureConfigExists()
     }
-    
+
+    /// Restart the proxy if it is currently running.
+    /// This is used to apply configuration changes that require a restart.
+    private func restartProxyIfRunning() {
+        guard proxyStatus.running else { return }
+
+        Task {
+            NSLog("[CLIProxyManager] Restarting proxy to apply configuration changes...")
+            await stop()
+            // Wait 0.5s for ports to clear
+            try? await Task.sleep(nanoseconds: 500_000_000)
+
+            do {
+                try await start()
+                NSLog("[CLIProxyManager] Proxy restarted successfully")
+            } catch {
+                NSLog("[CLIProxyManager] Failed to restart proxy: \(error)")
+                lastError = "Failed to restart: \(error.localizedDescription)"
+            }
+        }
+    }
+
     private func updateConfigValue(pattern: String, replacement: String) {
         let configPath = effectiveConfigPath
         guard FileManager.default.fileExists(atPath: configPath),
@@ -305,13 +313,15 @@ final class CLIProxyManager {
     
     func updateConfigLogging(enabled: Bool) {
         updateConfigValue(pattern: #"logging-to-file:\s*(true|false)"#, replacement: "logging-to-file: \(enabled)")
+        restartProxyIfRunning()
     }
     
     /// Update routing strategy in config file
     /// Note: Changes take effect after proxy restart (CLIProxyAPI does not support live routing API)
     func updateConfigRoutingStrategy(_ strategy: String) {
         updateConfigValue(pattern: #"strategy:\s*"[^"]*""#, replacement: "strategy: \"\(strategy)\"")
-        Log.proxy("Routing strategy updated to: \(strategy) (restart required)")
+        Log.proxy("Routing strategy updated to: \(strategy) (restarting proxy)")
+        restartProxyIfRunning()
     }
 
     func updateConfigForceModelPrefix(_ enabled: Bool) {
@@ -349,9 +359,9 @@ final class CLIProxyManager {
         let configPath = effectiveConfigPath
         guard FileManager.default.fileExists(atPath: configPath),
               var content = try? String(contentsOfFile: configPath, encoding: .utf8) else { return }
-        
+
         let proxyValue = url?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        
+
         if let range = content.range(of: #"proxy-url:\s*\"[^\"]*\""#, options: .regularExpression) {
             content.replaceSubrange(range, with: "proxy-url: \"\(proxyValue)\"")
             try? content.write(toFile: configPath, atomically: true, encoding: .utf8)
@@ -364,29 +374,108 @@ final class CLIProxyManager {
                 try? content.write(toFile: configPath, atomically: true, encoding: .utf8)
             }
         }
+
+        restartProxyIfRunning()
     }
-    
+
+    // MARK: - Workarounds
+
+    /// Applies a workaround to force the primary Google API URL in all auth files.
+    /// This prevents fallback to the slow "sandbox" environment.
+    /// Backs up original files before modification.
+    func applyBaseURLWorkaround() {
+        let fileManager = FileManager.default
+        guard let files = try? fileManager.contentsOfDirectory(atPath: authDir) else { return }
+
+        for file in files where file.hasSuffix(".json") && file.starts(with: "antigravity-") {
+            let path = (authDir as NSString).appendingPathComponent(file)
+            let backupPath = path + ".bak"
+
+            // Create backup if it doesn't exist
+            if !fileManager.fileExists(atPath: backupPath) {
+                try? fileManager.copyItem(atPath: path, toPath: backupPath)
+            }
+
+            guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
+                  var json = try? JSONSerialization.jsonObject(with: data, options: []) as? [String: Any] else { continue }
+
+            var metadata = json["metadata"] as? [String: Any] ?? [:]
+            metadata["base_url"] = "https://daily-cloudcode-pa.googleapis.com"
+            json["metadata"] = metadata
+
+            if let newData = try? JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys]) {
+                try? newData.write(to: URL(fileURLWithPath: path))
+            }
+        }
+
+        restartProxyIfRunning()
+    }
+
+    /// Restores the original auth files from backup, effectively reverting the URL workaround.
+    func removeBaseURLWorkaround() {
+        let fileManager = FileManager.default
+        guard let files = try? fileManager.contentsOfDirectory(atPath: authDir) else { return }
+
+        var restoredCount = 0
+
+        for file in files where file.hasSuffix(".json.bak") {
+            let backupPath = (authDir as NSString).appendingPathComponent(file)
+            let originalPath = backupPath.replacingOccurrences(of: ".bak", with: "")
+
+            // Restore from backup
+            do {
+                if fileManager.fileExists(atPath: originalPath) {
+                    try fileManager.removeItem(atPath: originalPath)
+                }
+                try fileManager.moveItem(atPath: backupPath, toPath: originalPath)
+                restoredCount += 1
+            } catch {
+                NSLog("[CLIProxyManager] Failed to restore backup for \(file): \(error)")
+            }
+        }
+
+        // Fallback: If no backups found, try to just remove the key from current files
+        if restoredCount == 0 {
+            for file in files where file.hasSuffix(".json") && file.starts(with: "antigravity-") {
+                let path = (authDir as NSString).appendingPathComponent(file)
+                guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
+                      var json = try? JSONSerialization.jsonObject(with: data, options: []) as? [String: Any] else { continue }
+
+                if var metadata = json["metadata"] as? [String: Any] {
+                    metadata.removeValue(forKey: "base_url")
+                    json["metadata"] = metadata
+
+                    if let newData = try? JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys]) {
+                        try? newData.write(to: URL(fileURLWithPath: path))
+                    }
+                }
+            }
+        }
+
+        restartProxyIfRunning()
+    }
+
     private func ensureConfigExists() {
         let configPath = effectiveConfigPath
         guard !FileManager.default.fileExists(atPath: configPath) else { return }
-        
+
         let defaultConfig = """
         host: "\(allowNetworkAccess ? "0.0.0.0" : "127.0.0.1")"
         port: \(proxyStatus.port)
         auth-dir: "\(authDir)"
         proxy-url: ""
-        
+
         api-keys:
           - "quotio-local-\(UUID().uuidString)"
-        
+
         remote-management:
           allow-remote: false
           secret-key: "\(managementKey)"
-        
+
         debug: false
         logging-to-file: false
         usage-statistics-enabled: true
-        
+
         routing:
           strategy: "round-robin"
 
@@ -395,11 +484,11 @@ final class CLIProxyManager {
         quota-exceeded:
           switch-project: true
           switch-preview-model: true
-        
+
         request-retry: 3
         max-retry-interval: 30
         """
-        
+
         try? defaultConfig.write(toFile: configPath, atomically: true, encoding: .utf8)
     }
     
