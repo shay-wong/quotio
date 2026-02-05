@@ -11,6 +11,29 @@ struct DailyTrendChart: View {
     
     @State private var hiddenSeries: Set<String> = []
     
+    private struct ChartScaling {
+        let tokenMax: Double
+        let requestMax: Double
+        let requestMultiplier: Double
+        
+        init(data: [DailyTrendItem]) {
+            let maxInput = data.map { Double($0.inputTokens) }.max() ?? 0
+            let maxOutput = data.map { Double($0.outputTokens) }.max() ?? 0
+            
+            self.tokenMax = max(maxInput, maxOutput) / 1000.0
+            self.requestMax = Double(data.map { $0.requestCount }.max() ?? 0)
+            
+            let safeTokenMax = tokenMax == 0 ? 1.0 : tokenMax
+            let safeRequestMax = requestMax == 0 ? 1.0 : requestMax
+            
+            self.requestMultiplier = safeTokenMax / safeRequestMax
+        }
+    }
+    
+    private var scaling: ChartScaling {
+        ChartScaling(data: data)
+    }
+    
     var body: some View {
         GroupBox {
             VStack(alignment: .leading, spacing: 12) {
@@ -36,31 +59,47 @@ struct DailyTrendChart: View {
     private var emptyState: some View {
         ContentUnavailableView(
             "stats.noData".localized(),
-            systemImage: "chart.bar",
+            systemImage: "chart.line.uptrend.xyaxis",
             description: Text("stats.noDataDescription".localized())
         )
         .frame(height: 200)
     }
     
     private var chartContent: some View {
-        Chart {
+        let scale = scaling
+        
+        return Chart {
             if !hiddenSeries.contains("input") {
                 ForEach(data) { item in
-                    BarMark(
+                    LineMark(
                         x: .value("Date", item.dateString),
-                        y: .value("Input", Double(item.inputTokens) / 1000)
+                        y: .value("Input", Double(item.inputTokens) / 1000.0)
                     )
-                    .foregroundStyle(by: .value("Type", "stats.legend.inputTokens".localized()))
+                    .foregroundStyle(Color.green.opacity(0.7))
+                    .interpolationMethod(.catmullRom)
+                    
+                    PointMark(
+                        x: .value("Date", item.dateString),
+                        y: .value("Input", Double(item.inputTokens) / 1000.0)
+                    )
+                    .foregroundStyle(Color.green.opacity(0.7))
                 }
             }
             
             if !hiddenSeries.contains("output") {
                 ForEach(data) { item in
-                    BarMark(
+                    LineMark(
                         x: .value("Date", item.dateString),
-                        y: .value("Output", Double(item.outputTokens) / 1000)
+                        y: .value("Output", Double(item.outputTokens) / 1000.0)
                     )
-                    .foregroundStyle(by: .value("Type", "stats.legend.outputTokens".localized()))
+                    .foregroundStyle(Color.orange.opacity(0.7))
+                    .interpolationMethod(.catmullRom)
+                    
+                    PointMark(
+                        x: .value("Date", item.dateString),
+                        y: .value("Output", Double(item.outputTokens) / 1000.0)
+                    )
+                    .foregroundStyle(Color.orange.opacity(0.7))
                 }
             }
             
@@ -68,38 +107,50 @@ struct DailyTrendChart: View {
                 ForEach(data) { item in
                     LineMark(
                         x: .value("Date", item.dateString),
-                        y: .value("Requests", item.requestCount)
+                        y: .value("Requests", Double(item.requestCount) * scale.requestMultiplier)
                     )
-                    .foregroundStyle(by: .value("Type", "stats.legend.requests".localized()))
+                    .foregroundStyle(Color.blue)
                     .interpolationMethod(.catmullRom)
                     
                     PointMark(
                         x: .value("Date", item.dateString),
-                        y: .value("Requests", item.requestCount)
+                        y: .value("Requests", Double(item.requestCount) * scale.requestMultiplier)
                     )
-                    .foregroundStyle(by: .value("Type", "stats.legend.requests".localized()))
-                    .symbolSize(30)
+                    .foregroundStyle(Color.blue)
                 }
             }
         }
         .chartYAxis {
-            AxisMarks(position: .leading) { _ in
+            AxisMarks(position: .leading) { value in
                 AxisGridLine()
                 AxisTick()
-                AxisValueLabel()
+                if let doubleValue = value.as(Double.self) {
+                    AxisValueLabel {
+                        Text("\(doubleValue, specifier: "%.1f")K")
+                    }
+                }
+            }
+            
+            if !hiddenSeries.contains("requests") {
+                AxisMarks(position: .trailing, values: .automatic) { value in
+                    AxisTick()
+                    if let doubleValue = value.as(Double.self) {
+                        let originalValue = doubleValue / scale.requestMultiplier
+                        AxisValueLabel {
+                            Text("\(Int(originalValue))")
+                        }
+                    }
+                }
             }
         }
         .chartLegend(.hidden)
-        .chartForegroundStyleScale([
-            "stats.legend.inputTokens".localized(): Color.green.opacity(0.7),
-            "stats.legend.outputTokens".localized(): Color.orange.opacity(0.7),
-            "stats.legend.requests".localized(): Color.blue
-        ])
         .frame(height: 200)
     }
     
     private var legendView: some View {
         HStack(spacing: 16) {
+            Spacer()
+            
             LegendToggleButton(
                 label: "stats.legend.inputTokens".localized(),
                 color: Color.green.opacity(0.7),
@@ -126,6 +177,7 @@ struct DailyTrendChart: View {
             
             Spacer()
         }
+        .frame(maxWidth: .infinity)
     }
     
     private func toggleSeries(_ series: String) {
@@ -140,9 +192,14 @@ struct DailyTrendChart: View {
 }
 
 #Preview {
-    DailyTrendChart(data: [])
-        .frame(width: 500, height: 300)
-        .padding()
+    DailyTrendChart(data: [
+        DailyTrendItem(date: Date(), requestCount: 150, inputTokens: 1500, outputTokens: 800),
+        DailyTrendItem(date: Date().addingTimeInterval(86400), requestCount: 220, inputTokens: 2200, outputTokens: 1200),
+        DailyTrendItem(date: Date().addingTimeInterval(172800), requestCount: 180, inputTokens: 1800, outputTokens: 900),
+        DailyTrendItem(date: Date().addingTimeInterval(259200), requestCount: 300, inputTokens: 3000, outputTokens: 1500)
+    ])
+    .frame(width: 600, height: 350)
+    .padding()
 }
 
 private struct LegendToggleButton: View {
@@ -167,6 +224,7 @@ private struct LegendToggleButton: View {
             .padding(.vertical, 4)
             .background(isHidden ? Color.clear : color.opacity(0.1))
             .clipShape(RoundedRectangle(cornerRadius: 4))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
