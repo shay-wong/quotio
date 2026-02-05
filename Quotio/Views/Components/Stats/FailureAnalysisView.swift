@@ -2,11 +2,14 @@
 //  FailureAnalysisView.swift
 //  Quotio
 //
+//  Created on 2026-02-06.
+//
 
 import SwiftUI
 
 struct FailureAnalysisView: View {
     let data: [FailureStatsItem]
+    @State private var expandedItemId: String?
     
     var body: some View {
         GroupBox {
@@ -16,8 +19,10 @@ struct FailureAnalysisView: View {
                 tableContent
             }
         } label: {
-            Text("stats.failureAnalysis".localized())
-                .font(.headline)
+            StatsTableHeader(
+                title: "stats.failureAnalysis".localized(),
+                subtitle: "Error tracking by channel"
+            )
         }
     }
     
@@ -31,104 +36,220 @@ struct FailureAnalysisView: View {
     }
     
     private var tableContent: some View {
-        ScrollView {
-            LazyVStack(spacing: 0) {
-                ForEach(data) { item in
-                    FailureRow(item: item)
-                    if item.id != data.last?.id {
+        VStack(spacing: 0) {
+            // Column Headers
+            HStack(spacing: 12) {
+                Text("") // Chevron
+                    .frame(width: 20)
+                
+                Text("Channel")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 100, alignment: .leading)
+                
+                Text("Main Models")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                
+                Text("Failures")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 60, alignment: .trailing)
+                
+                Text("Last")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 60, alignment: .trailing)
+            }
+            .padding(.horizontal, 12)
+            .padding(.bottom, 8)
+            
+            Divider()
+            
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(data) { item in
+                        FailureStatsRow(
+                            item: item,
+                            isExpanded: Binding(
+                                get: { expandedItemId == item.id },
+                                set: { isExpanded in
+                                    withAnimation(.snappy) {
+                                        expandedItemId = isExpanded ? item.id : nil
+                                    }
+                                }
+                            )
+                        )
                         Divider()
                     }
                 }
             }
+            .frame(height: 300)
         }
-        .frame(maxHeight: 250)
+        .padding(.top, 8)
     }
 }
 
-private struct FailureRow: View {
+private struct FailureStatsRow: View {
     let item: FailureStatsItem
-    @State private var isExpanded = false
+    @Binding var isExpanded: Bool
     
     var body: some View {
-        DisclosureGroup(isExpanded: $isExpanded) {
-            modelDetailsList
-        } label: {
-            failureHeader
+        VStack(spacing: 0) {
+            // Main Row
+            Button(action: { isExpanded.toggle() }) {
+                HStack(spacing: 12) {
+                    // Chevron
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                        .frame(width: 20)
+                    
+                    // Channel Info
+                    HStack(spacing: 8) {
+                        Circle()
+                            .fill(item.color)
+                            .frame(width: 8, height: 8)
+                        
+                        Text(item.displayName)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(.primary)
+                    }
+                    .frame(width: 100, alignment: .leading)
+                    
+                    // Main Models Summary (Top 2 + N)
+                    modelSummary
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    
+                    // Failures Count
+                    Text("\(item.failedCount)")
+                        .font(.system(size: 13, design: .monospaced))
+                        .foregroundStyle(.red)
+                        .frame(width: 60, alignment: .trailing)
+                    
+                    // Last Time
+                    if let lastTime = item.lastFailTime {
+                        Text(lastTime, style: .relative)
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 60, alignment: .trailing)
+                    } else {
+                        Text("-")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 60, alignment: .trailing)
+                    }
+                }
+                .padding(.vertical, 10)
+                .padding(.horizontal, 12)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .background(isExpanded ? Color.red.opacity(0.05) : Color.clear)
+            
+            // Expanded Details
+            if isExpanded {
+                VStack(spacing: 0) {
+                    // Detail Header
+                    HStack(spacing: 12) {
+                        Text("Model")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.leading, 32)
+                        
+                        Text("Errors")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        
+                        Text("Count")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 50, alignment: .trailing)
+                        
+                        Text("Time")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 50, alignment: .trailing)
+                    }
+                    .padding(.vertical, 6)
+                    .padding(.horizontal, 12)
+                    .background(Color.secondary.opacity(0.03))
+                    
+                    Divider()
+                    
+                    // Detail Rows
+                    ForEach(item.topFailedModels) { detail in
+                        HStack(spacing: 12) {
+                            Text(detail.model)
+                                .font(.system(size: 12))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.leading, 32)
+                            
+                            // Most recent error message
+                            Text(detail.recentErrors.first ?? "-")
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            
+                            Text("\(detail.failedCount)")
+                                .font(.system(size: 12, design: .monospaced))
+                                .foregroundStyle(.red)
+                                .frame(width: 50, alignment: .trailing)
+                            
+                            if let lastTime = detail.lastFailTime {
+                                Text(lastTime, style: .relative)
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(.tertiary)
+                                    .frame(width: 50, alignment: .trailing)
+                            } else {
+                                Text("-")
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(.tertiary)
+                                    .frame(width: 50, alignment: .trailing)
+                            }
+                        }
+                        .padding(.vertical, 6)
+                        .padding(.horizontal, 12)
+                        .background(Color.secondary.opacity(0.05))
+                    }
+                }
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
         }
-        .padding(.vertical, 4)
     }
     
-    private var failureHeader: some View {
-        HStack(spacing: 12) {
-            Circle()
-                .fill(item.color)
-                .frame(width: 8, height: 8)
-            
-            Text(item.displayName)
-                .font(.subheadline.weight(.medium))
-                .frame(width: 100, alignment: .leading)
-            
-            Spacer()
-            
-            HStack(spacing: 4) {
-                Image(systemName: "xmark.circle.fill")
-                    .foregroundStyle(.red)
-                Text("\(item.failedCount)")
-                    .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(.red)
-            }
-            
-            if let lastTime = item.lastFailTime {
-                Text(lastTime, style: .relative)
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-                    .frame(width: 80, alignment: .trailing)
-            }
-        }
-    }
-    
-    private var modelDetailsList: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            ForEach(item.topFailedModels.prefix(5)) { detail in
-                FailedModelRow(detail: detail)
-            }
-        }
-        .padding(.leading, 20)
-        .padding(.vertical, 4)
-    }
-}
-
-private struct FailedModelRow: View {
-    let detail: FailedModelDetail
-    
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack {
+    private var modelSummary: some View {
+        HStack(spacing: 4) {
+            let topModels = item.topFailedModels.prefix(2)
+            ForEach(topModels) { detail in
                 Text(detail.model)
-                    .font(.caption)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                
-                Spacer()
-                
-                Text("\(detail.failedCount) " + "stats.failures".localized())
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.red)
+                    .font(.caption2)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Color.secondary.opacity(0.1))
+                    .clipShape(RoundedRectangle(cornerRadius: 4))
             }
             
-            if !detail.recentErrors.isEmpty {
-                Text(detail.recentErrors.first ?? "")
+            if item.topFailedModels.count > 2 {
+                Text("+\(item.topFailedModels.count - 2)")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
             }
         }
-        .padding(.vertical, 2)
     }
 }
 
 #Preview {
     FailureAnalysisView(data: [])
-        .frame(width: 500, height: 400)
+        .frame(width: 600, height: 400)
         .padding()
 }
