@@ -11,15 +11,15 @@ struct HourlyModelChart: View {
     let topModels: [String]
     
     var body: some View {
-        GroupBox {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("stats.hourlyModel".localized())
+                .font(.headline)
+            
             if data.isEmpty || data.allSatisfy({ $0.requestCount == 0 }) {
                 emptyState
             } else {
                 chartContent
             }
-        } label: {
-            Text("stats.hourlyModel".localized())
-                .font(.headline)
         }
     }
     

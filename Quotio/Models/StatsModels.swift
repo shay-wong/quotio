@@ -296,8 +296,10 @@ struct DailyTrendItem: Identifiable, Sendable {
     let requestCount: Int
     let inputTokens: Int
     let outputTokens: Int
+    let reasoningTokens: Int
+    let cachedTokens: Int
     
-    var totalTokens: Int { inputTokens + outputTokens }
+    var totalTokens: Int { inputTokens + outputTokens + reasoningTokens + cachedTokens }
     
     /// Static date formatter for consistency
     private static let dateFormatter: DateFormatter = {
@@ -306,26 +308,28 @@ struct DailyTrendItem: Identifiable, Sendable {
         return formatter
     }()
     
-    init(date: Date, requestCount: Int, inputTokens: Int, outputTokens: Int) {
+    init(date: Date, requestCount: Int, inputTokens: Int, outputTokens: Int, reasoningTokens: Int = 0, cachedTokens: Int = 0) {
         self.date = date
         self.dateString = Self.dateFormatter.string(from: date)
         self.id = self.dateString
         self.requestCount = requestCount
         self.inputTokens = inputTokens
         self.outputTokens = outputTokens
+        self.reasoningTokens = reasoningTokens
+        self.cachedTokens = cachedTokens
     }
     
     /// Calculate daily trends from logs
     static func calculate(from logs: [RequestLog], timeRange: StatsTimeRange) -> [DailyTrendItem] {
         let calendar = Calendar.current
-        var dailyData: [String: (date: Date, requests: Int, input: Int, output: Int)] = [:]
+        var dailyData: [String: (date: Date, requests: Int, input: Int, output: Int, reasoning: Int, cached: Int)] = [:]
         
         // Initialize all days in range with zero values
         for dayOffset in 0..<timeRange.days {
             if let date = calendar.date(byAdding: .day, value: -dayOffset, to: Date()) {
                 let key = dateFormatter.string(from: date)
                 let startOfDay = calendar.startOfDay(for: date)
-                dailyData[key] = (startOfDay, 0, 0, 0)
+                dailyData[key] = (startOfDay, 0, 0, 0, 0, 0)
             }
         }
         
@@ -336,6 +340,7 @@ struct DailyTrendItem: Identifiable, Sendable {
                 data.requests += 1
                 data.input += log.inputTokens ?? 0
                 data.output += log.outputTokens ?? 0
+                // Logs don't currently track detailed token types
                 dailyData[key] = data
             }
         }
@@ -343,7 +348,71 @@ struct DailyTrendItem: Identifiable, Sendable {
         // Sort by date and return
         return dailyData.values
             .sorted { $0.date < $1.date }
-            .map { DailyTrendItem(date: $0.date, requestCount: $0.requests, inputTokens: $0.input, outputTokens: $0.output) }
+            .map { DailyTrendItem(
+                date: $0.date,
+                requestCount: $0.requests,
+                inputTokens: $0.input,
+                outputTokens: $0.output,
+                reasoningTokens: $0.reasoning,
+                cachedTokens: $0.cached
+            ) }
+    }
+    
+    /// Calculate daily trends from API UsageStats
+    static func calculateFromAPIStats(usage: UsageData, timeRange: StatsTimeRange) -> [DailyTrendItem] {
+        let calendar = Calendar.current
+        var dailyData: [String: (date: Date, requests: Int, input: Int, output: Int, reasoning: Int, cached: Int)] = [:]
+        
+        // Initialize all days in range with zero values
+        for dayOffset in 0..<timeRange.days {
+            if let date = calendar.date(byAdding: .day, value: -dayOffset, to: Date()) {
+                let key = dateFormatter.string(from: date)
+                let startOfDay = calendar.startOfDay(for: date)
+                dailyData[key] = (startOfDay, 0, 0, 0, 0, 0)
+            }
+        }
+        
+        let isoFormatter = ISO8601DateFormatter()
+        isoFormatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let fallbackFormatter = ISO8601DateFormatter()
+        fallbackFormatter.formatOptions = [.withInternetDateTime]
+        
+        // Aggregate usage data
+        guard let apis = usage.apis else { return [] }
+        
+        for (_, apiUsage) in apis {
+            for (_, modelUsage) in apiUsage.models {
+                for detail in modelUsage.details {
+                    guard let date = isoFormatter.date(from: detail.timestamp) ?? fallbackFormatter.date(from: detail.timestamp) else {
+                        continue
+                    }
+                    
+                    let key = dateFormatter.string(from: date)
+                    
+                    // Only count if within range and initialized (skip if outside range)
+                    if var data = dailyData[key] {
+                        data.requests += 1
+                        data.input += detail.tokens.inputTokens ?? 0
+                        data.output += detail.tokens.outputTokens ?? 0
+                        data.reasoning += detail.tokens.reasoningTokens ?? 0
+                        data.cached += detail.tokens.cachedTokens ?? 0
+                        dailyData[key] = data
+                    }
+                }
+            }
+        }
+        
+        // Sort by date and return
+        return dailyData.values
+            .sorted { $0.date < $1.date }
+            .map { DailyTrendItem(
+                date: $0.date,
+                requestCount: $0.requests,
+                inputTokens: $0.input,
+                outputTokens: $0.output,
+                reasoningTokens: $0.reasoning,
+                cachedTokens: $0.cached
+            ) }
     }
 }
 

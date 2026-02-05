@@ -96,6 +96,15 @@ struct StatsScreen: View {
         )
     }
     
+    // MARK: - Daily Trend from API
+    // Use API data for daily trend chart to include reasoning/cached tokens
+    private var dailyTrendFromAPI: [DailyTrendItem] {
+        guard let usage = quotaViewModel.usageStats?.usage else {
+            return viewModel.dailyTrend
+        }
+        return DailyTrendItem.calculateFromAPIStats(usage: usage, timeRange: viewModel.timeRange)
+    }
+    
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.section) {
@@ -160,38 +169,63 @@ struct StatsScreen: View {
                 await quotaViewModel.refreshData()
             }
         } label: {
-            Image(systemName: "arrow.clockwise")
+            if viewModel.isLoading {
+                ProgressView()
+                    .controlSize(.small)
+            } else {
+                Image(systemName: "arrow.clockwise")
+            }
         }
         .disabled(viewModel.isLoading)
     }
     
+    private let modelDistributionMinWidth: CGFloat = 300
+    private let horizontalLayoutThreshold: CGFloat = 700
+    private let chartHeight: CGFloat = 340
+    
     private var chartsGrid: some View {
         GeometryReader { geometry in
-            HStack(alignment: .top, spacing: Spacing.item) {
-                ModelDistributionChart(
-                    data: modelDistributionFromAPI,
-                    metric: viewModel.distributionMetric,
-                    timeRange: viewModel.timeRange,
-                    onMetricChange: { viewModel.setDistributionMetric($0) }
-                )
-                .frame(width: (geometry.size.width - Spacing.item) * 0.35)
-                
-                DailyTrendChart(data: viewModel.dailyTrend)
-                    .frame(width: (geometry.size.width - Spacing.item) * 0.65)
+            let availableWidth = geometry.size.width
+            let useHorizontalLayout = availableWidth >= horizontalLayoutThreshold
+            
+            if useHorizontalLayout {
+                HStack(alignment: .top, spacing: Spacing.item) {
+                    ModelDistributionChart(
+                        data: modelDistributionFromAPI,
+                        metric: viewModel.distributionMetric,
+                        timeRange: viewModel.timeRange,
+                        onMetricChange: { viewModel.setDistributionMetric($0) }
+                    )
+                    .frame(width: max(modelDistributionMinWidth, (availableWidth - Spacing.item) * 0.35))
+                    .frame(maxHeight: .infinity)
+                    
+                    DailyTrendChart(data: dailyTrendFromAPI)
+                        .frame(maxWidth: .infinity)
+                        .frame(maxHeight: .infinity)
+                }
+                .frame(height: chartHeight)
+            } else {
+                VStack(spacing: Spacing.item) {
+                    ModelDistributionChart(
+                        data: modelDistributionFromAPI,
+                        metric: viewModel.distributionMetric,
+                        timeRange: viewModel.timeRange,
+                        onMetricChange: { viewModel.setDistributionMetric($0) }
+                    )
+                    .frame(maxWidth: .infinity)
+                    .frame(height: chartHeight)
+                    
+                    DailyTrendChart(data: dailyTrendFromAPI)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: chartHeight)
+                }
             }
         }
-        .frame(minHeight: 280)
+        .frame(height: chartHeight)
     }
     
     private var hourlyChartsSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("stats.hourlyAnalysis".localized())
-                    .font(.headline)
-                Spacer()
-                hourlyRangePicker
-            }
-            
+        GroupBox {
             HStack(alignment: .top, spacing: Spacing.item) {
                 HourlyModelChart(
                     data: viewModel.hourlyStats,
@@ -203,6 +237,13 @@ struct StatsScreen: View {
                     .frame(minWidth: 0, maxWidth: .infinity)
             }
             .frame(minHeight: 240)
+        } label: {
+            HStack {
+                Text("stats.hourlyAnalysis".localized())
+                    .font(.headline)
+                Spacer()
+                hourlyRangePicker
+            }
         }
     }
     

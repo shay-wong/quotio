@@ -10,15 +10,15 @@ struct HourlyTokenChart: View {
     let data: [HourlyStatsItem]
     
     var body: some View {
-        GroupBox {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("stats.hourlyTokens".localized())
+                .font(.headline)
+            
             if data.isEmpty || data.allSatisfy({ $0.totalTokens == 0 }) {
                 emptyState
             } else {
                 chartContent
             }
-        } label: {
-            Text("stats.hourlyTokens".localized())
-                .font(.headline)
         }
     }
     

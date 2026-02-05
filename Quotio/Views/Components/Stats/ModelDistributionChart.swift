@@ -20,9 +20,7 @@ struct ModelDistributionChart: View {
     var body: some View {
         GroupBox {
             VStack(alignment: .leading, spacing: 16) {
-                // Header: Title+Subtitle block aligned with Tab picker
                 HStack(alignment: .top) {
-                    // Left: Title + Subtitle as a single block
                     VStack(alignment: .leading, spacing: 4) {
                         Text("stats.modelDistribution".localized())
                             .font(.headline)
@@ -34,7 +32,6 @@ struct ModelDistributionChart: View {
                     
                     Spacer()
                     
-                    // Right: Tab picker aligned with title block
                     metricPicker
                 }
                 
@@ -43,6 +40,8 @@ struct ModelDistributionChart: View {
                 } else {
                     chartContent
                 }
+                
+                Spacer(minLength: 0)
             }
             .padding(16)
         }
