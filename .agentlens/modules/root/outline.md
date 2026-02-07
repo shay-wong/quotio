@@ -2,9 +2,9 @@
 
 [← Back to MODULE](MODULE.md) | [← Back to INDEX](../../INDEX.md)
 
-Symbol maps for 9 large files in this module.
+Symbol maps for 5 large files in this module.
 
-## Quotio/QuotioApp.swift (597 lines)
+## Quotio/QuotioApp.swift (603 lines)
 
 | Line | Kind | Name | Visibility |
 | ---- | ---- | ---- | ---------- |
@@ -14,213 +14,86 @@ Symbol maps for 9 large files in this module.
 | 52 | fn | completeOnboarding | (internal) |
 | 56 | fn | performFullInitialization | (private) |
 | 85 | fn | updateStatusBar | (internal) |
-| 137 | struct | QuotioApp | (internal) |
-| 238 | class | AppDelegate | (internal) |
-| 241 | fn | applicationDidFinishLaunching | (internal) |
-| 295 | fn | applicationShouldTerminateAfterLastWindowClosed | (internal) |
-| 299 | fn | applicationShouldHandleReopen | (internal) |
-| 317 | fn | applicationWillTerminate | (internal) |
-| 341 | fn | handleWindowDidBecomeKey | (private) |
-| 345 | fn | handleWindowWillClose | (private) |
-| 362 | struct | ContentView | (internal) |
-| 495 | struct | RemoteStatusRow | (internal) |
-| 538 | struct | ProxyStatusRow | (internal) |
-| 569 | struct | QuotaRefreshStatusRow | (internal) |
+| 142 | struct | QuotioApp | (internal) |
+| 243 | class | AppDelegate | (internal) |
+| 247 | fn | applicationDidFinishLaunching | (internal) |
+| 301 | fn | applicationShouldTerminateAfterLastWindowClosed | (internal) |
+| 305 | fn | applicationShouldHandleReopen | (internal) |
+| 323 | fn | applicationWillTerminate | (internal) |
+| 347 | fn | handleWindowDidBecomeKey | (private) |
+| 351 | fn | handleWindowWillClose | (private) |
+| 368 | struct | ContentView | (internal) |
+| 501 | struct | RemoteStatusRow | (internal) |
+| 544 | struct | ProxyStatusRow | (internal) |
+| 575 | struct | QuotaRefreshStatusRow | (internal) |
 
-## Quotio/Services/AgentConfigurationService.swift (1410 lines)
-
-| Line | Kind | Name | Visibility |
-| ---- | ---- | ---- | ---------- |
-| 8 | class | AgentConfigurationService | (internal) |
-| 46 | fn | readConfiguration | (internal) |
-| 64 | fn | listBackups | (internal) |
-| 93 | fn | restoreFromBackup | (internal) |
-| 111 | fn | readClaudeCodeConfig | (private) |
-| 147 | fn | readCodexConfig | (private) |
-| 190 | fn | readGeminiCLIConfig | (private) |
-| 228 | fn | readAmpConfig | (private) |
-| 251 | fn | readOpenCodeConfig | (private) |
-| 288 | fn | readFactoryDroidConfig | (private) |
-| 325 | fn | extractTOMLValue | (private) |
-| 336 | fn | extractExportValue | (private) |
-| 348 | fn | generateConfiguration | (internal) |
-| 387 | fn | generateDefaultConfiguration | (private) |
-| 403 | fn | generateClaudeCodeDefaultConfig | (private) |
-| 488 | fn | generateCodexDefaultConfig | (private) |
-| 553 | fn | generateGeminiCLIDefaultConfig | (private) |
-| 581 | fn | generateAmpDefaultConfig | (private) |
-| 627 | fn | generateOpenCodeDefaultConfig | (private) |
-| 676 | fn | generateFactoryDroidDefaultConfig | (private) |
-| 741 | fn | generateClaudeCodeConfig | (private) |
-| 863 | fn | generateCodexConfig | (private) |
-| 941 | fn | generateGeminiCLIConfig | (private) |
-| 984 | fn | generateAmpConfig | (private) |
-| 1067 | fn | generateOpenCodeConfig | (private) |
-| 1158 | fn | buildOpenCodeModelConfig | (private) |
-| 1210 | fn | generateFactoryDroidConfig | (private) |
-| 1280 | fn | fetchAvailableModels | (internal) |
-| 1335 | fn | testConnection | (internal) |
-
-## Quotio/Services/AtomFeedUpdateService.swift (533 lines)
-
-| Line | Kind | Name | Visibility |
-| ---- | ---- | ---- | ---------- |
-| 14 | struct | AtomFeedEntry | (internal) |
-| 24 | enum | AtomFeedResult | (internal) |
-| 35 | struct | CachedFeedState | (internal) |
-| 44 | class | AtomFeedUpdateService | (internal) |
-| 111 | fn | checkForCLIProxyUpdate | (internal) |
-| 160 | fn | checkForQuotioUpdate | (internal) |
-| 205 | fn | forceCheckForCLIProxyUpdate | (internal) |
-| 216 | fn | startPolling | (internal) |
-| 238 | fn | stopPolling | (internal) |
-| 248 | fn | performPollingCheck | (private) |
-| 280 | fn | manualCheckForCLIProxyUpdate | (internal) |
-| 298 | fn | resetNotificationState | (internal) |
-| 304 | fn | fetchAtomFeed | (private) |
-| 350 | fn | parseAtomFeed | (private) |
-| 355 | fn | saveCacheState | (private) |
-| 368 | fn | loadCacheState | (private) |
-| 379 | fn | isNewerVersion | (private) |
-| 380 | fn | parseVersion | (internal) |
-| 418 | class | AtomFeedParser | (private) |
-| 438 | method | init | (internal) |
-| 443 | fn | parse | (internal) |
-| 450 | fn | parser | (internal) |
-| 466 | fn | parser | (internal) |
-| 470 | fn | parser | (internal) |
-| 515 | enum | AtomFeedError | (internal) |
-
-## Quotio/Services/ManagementAPIClient.swift (727 lines)
-
-| Line | Kind | Name | Visibility |
-| ---- | ---- | ---- | ---------- |
-| 8 | class | ManagementAPIClient | (internal) |
-| 44 | fn | custom | (internal) |
-| 54 | fn | log | (private) |
-| 60 | fn | incrementActiveRequests | (private) |
-| 67 | fn | decrementActiveRequests | (private) |
-| 78 | method | init | (internal) |
-| 101 | method | init | (internal) |
-| 126 | method | init | (internal) |
-| 139 | fn | invalidate | (internal) |
-| 144 | fn | makeRequest | (private) |
-| 202 | fn | fetchAuthFiles | (internal) |
-| 208 | fn | fetchAuthFileModels | (internal) |
-| 215 | fn | apiCall | (internal) |
-| 221 | fn | deleteAuthFile | (internal) |
-| 225 | fn | deleteAllAuthFiles | (internal) |
-| 229 | fn | setAuthFileDisabled | (internal) |
-| 238 | fn | fetchUsageStats | (internal) |
-| 243 | fn | getOAuthURL | (internal) |
-| 264 | fn | pollOAuthStatus | (internal) |
-| 269 | fn | fetchLogs | (internal) |
-| 278 | fn | clearLogs | (internal) |
-| 282 | fn | setDebug | (internal) |
-| 287 | fn | setRoutingStrategy | (internal) |
-| 303 | fn | getRoutingStrategy | (internal) |
-| 316 | fn | setQuotaExceededSwitchProject | (internal) |
-| 321 | fn | setQuotaExceededSwitchPreviewModel | (internal) |
-| 326 | fn | setRequestRetry | (internal) |
-| 335 | fn | fetchConfig | (internal) |
-| 341 | fn | getDebug | (internal) |
-| 348 | fn | getProxyURL | (internal) |
-| 355 | fn | setProxyURL | (internal) |
-| 361 | fn | deleteProxyURL | (internal) |
-| 366 | fn | getLoggingToFile | (internal) |
-| 373 | fn | setLoggingToFile | (internal) |
-| 379 | fn | getRequestLog | (internal) |
-| 386 | fn | setRequestLog | (internal) |
-| 392 | fn | getRequestRetry | (internal) |
-| 399 | fn | getMaxRetryInterval | (internal) |
-| 406 | fn | setMaxRetryInterval | (internal) |
-| 412 | fn | getQuotaExceededSwitchProject | (internal) |
-| 419 | fn | getQuotaExceededSwitchPreviewModel | (internal) |
-| 424 | fn | uploadVertexServiceAccount | (internal) |
-| 430 | fn | uploadVertexServiceAccount | (internal) |
-| 434 | fn | fetchAPIKeys | (internal) |
-| 440 | fn | addAPIKey | (internal) |
-| 447 | fn | replaceAPIKeys | (internal) |
-| 452 | fn | updateAPIKey | (internal) |
-| 457 | fn | deleteAPIKey | (internal) |
-| 462 | fn | deleteAPIKeyByIndex | (internal) |
-| 471 | fn | fetchLatestVersion | (internal) |
-| 478 | fn | checkProxyResponding | (internal) |
-| 500 | class | SessionDelegate | (private) |
-| 503 | method | init | (internal) |
-| 509 | fn | urlSession | (internal) |
-| 514 | fn | urlSession | (internal) |
-| 524 | fn | urlSession | (internal) |
-| 703 | method | init | (internal) |
-| 717 | fn | encode | (internal) |
-
-## Quotio/Services/Proxy/CLIProxyManager.swift (1935 lines)
+## Quotio/Services/Proxy/CLIProxyManager.swift (1948 lines)
 
 | Line | Kind | Name | Visibility |
 | ---- | ---- | ---- | ---------- |
 | 9 | class | CLIProxyManager | (internal) |
-| 176 | method | init | (internal) |
-| 217 | fn | restartProxyIfRunning | (private) |
-| 235 | fn | updateConfigValue | (private) |
-| 255 | fn | updateConfigPort | (private) |
-| 259 | fn | updateConfigHost | (private) |
-| 263 | fn | ensureApiKeyExistsInConfig | (private) |
-| 312 | fn | updateConfigLogging | (internal) |
-| 320 | fn | updateConfigRoutingStrategy | (internal) |
-| 325 | fn | updateConfigProxyURL | (internal) |
-| 353 | fn | applyBaseURLWorkaround | (internal) |
-| 382 | fn | removeBaseURLWorkaround | (internal) |
-| 424 | fn | ensureConfigExists | (private) |
-| 458 | fn | syncSecretKeyInConfig | (private) |
-| 474 | fn | regenerateManagementKey | (internal) |
-| 509 | fn | syncProxyURLInConfig | (private) |
-| 522 | fn | syncCustomProvidersToConfig | (private) |
-| 539 | fn | downloadAndInstallBinary | (internal) |
-| 600 | fn | fetchLatestRelease | (private) |
-| 621 | fn | findCompatibleAsset | (private) |
-| 646 | fn | downloadAsset | (private) |
-| 665 | fn | extractAndInstall | (private) |
-| 727 | fn | findBinaryInDirectory | (private) |
-| 760 | fn | start | (internal) |
-| 892 | fn | stop | (internal) |
-| 948 | fn | startHealthMonitor | (private) |
-| 962 | fn | stopHealthMonitor | (private) |
-| 967 | fn | performHealthCheck | (private) |
-| 1030 | fn | cleanupOrphanProcesses | (private) |
-| 1084 | fn | terminateAuthProcess | (internal) |
-| 1090 | fn | toggle | (internal) |
-| 1098 | fn | copyEndpointToClipboard | (internal) |
-| 1103 | fn | revealInFinder | (internal) |
-| 1110 | enum | ProxyError | (internal) |
-| 1141 | enum | AuthCommand | (internal) |
-| 1179 | struct | AuthCommandResult | (internal) |
-| 1185 | mod | extension CLIProxyManager | (internal) |
-| 1186 | fn | runAuthCommand | (internal) |
-| 1218 | fn | appendOutput | (internal) |
-| 1222 | fn | tryResume | (internal) |
-| 1233 | fn | safeResume | (internal) |
-| 1333 | mod | extension CLIProxyManager | (internal) |
-| 1363 | fn | checkForUpgrade | (internal) |
-| 1411 | fn | saveInstalledVersion | (private) |
-| 1419 | fn | fetchAvailableReleases | (internal) |
-| 1441 | fn | versionInfo | (internal) |
-| 1447 | fn | fetchGitHubRelease | (private) |
-| 1469 | fn | findCompatibleAsset | (private) |
-| 1502 | fn | performManagedUpgrade | (internal) |
-| 1556 | fn | downloadAndInstallVersion | (private) |
-| 1603 | fn | startDryRun | (private) |
-| 1674 | fn | promote | (private) |
-| 1709 | fn | rollback | (internal) |
-| 1742 | fn | stopTestProxy | (private) |
-| 1771 | fn | stopTestProxySync | (private) |
-| 1797 | fn | findUnusedPort | (private) |
-| 1807 | fn | isPortInUse | (private) |
-| 1826 | fn | createTestConfig | (private) |
-| 1854 | fn | cleanupTestConfig | (private) |
-| 1862 | fn | isNewerVersion | (private) |
-| 1865 | fn | parseVersion | (internal) |
-| 1897 | fn | findPreviousVersion | (private) |
-| 1910 | fn | migrateToVersionedStorage | (internal) |
+| 182 | method | init | (internal) |
+| 223 | fn | restartProxyIfRunning | (private) |
+| 241 | fn | updateConfigValue | (private) |
+| 261 | fn | updateConfigPort | (private) |
+| 265 | fn | updateConfigHost | (private) |
+| 269 | fn | ensureApiKeyExistsInConfig | (private) |
+| 318 | fn | updateConfigLogging | (internal) |
+| 326 | fn | updateConfigRoutingStrategy | (internal) |
+| 331 | fn | updateConfigProxyURL | (internal) |
+| 359 | fn | applyBaseURLWorkaround | (internal) |
+| 388 | fn | removeBaseURLWorkaround | (internal) |
+| 430 | fn | ensureConfigExists | (private) |
+| 464 | fn | syncSecretKeyInConfig | (private) |
+| 480 | fn | regenerateManagementKey | (internal) |
+| 515 | fn | syncProxyURLInConfig | (private) |
+| 528 | fn | syncCustomProvidersToConfig | (private) |
+| 545 | fn | downloadAndInstallBinary | (internal) |
+| 606 | fn | fetchLatestRelease | (private) |
+| 627 | fn | findCompatibleAsset | (private) |
+| 652 | fn | downloadAsset | (private) |
+| 671 | fn | extractAndInstall | (private) |
+| 733 | fn | findBinaryInDirectory | (private) |
+| 766 | fn | start | (internal) |
+| 898 | fn | stop | (internal) |
+| 954 | fn | startHealthMonitor | (private) |
+| 968 | fn | stopHealthMonitor | (private) |
+| 973 | fn | performHealthCheck | (private) |
+| 1036 | fn | cleanupOrphanProcesses | (private) |
+| 1090 | fn | terminateAuthProcess | (internal) |
+| 1096 | fn | toggle | (internal) |
+| 1104 | fn | copyEndpointToClipboard | (internal) |
+| 1109 | fn | revealInFinder | (internal) |
+| 1116 | enum | ProxyError | (internal) |
+| 1147 | enum | AuthCommand | (internal) |
+| 1185 | struct | AuthCommandResult | (internal) |
+| 1191 | mod | extension CLIProxyManager | (internal) |
+| 1192 | fn | runAuthCommand | (internal) |
+| 1224 | fn | appendOutput | (internal) |
+| 1228 | fn | tryResume | (internal) |
+| 1239 | fn | safeResume | (internal) |
+| 1339 | mod | extension CLIProxyManager | (internal) |
+| 1369 | fn | checkForUpgrade | (internal) |
+| 1420 | fn | saveInstalledVersion | (private) |
+| 1428 | fn | fetchAvailableReleases | (internal) |
+| 1450 | fn | versionInfo | (internal) |
+| 1456 | fn | fetchGitHubRelease | (private) |
+| 1478 | fn | findCompatibleAsset | (private) |
+| 1511 | fn | performManagedUpgrade | (internal) |
+| 1569 | fn | downloadAndInstallVersion | (private) |
+| 1616 | fn | startDryRun | (private) |
+| 1687 | fn | promote | (private) |
+| 1722 | fn | rollback | (internal) |
+| 1755 | fn | stopTestProxy | (private) |
+| 1784 | fn | stopTestProxySync | (private) |
+| 1810 | fn | findUnusedPort | (private) |
+| 1820 | fn | isPortInUse | (private) |
+| 1839 | fn | createTestConfig | (private) |
+| 1867 | fn | cleanupTestConfig | (private) |
+| 1875 | fn | isNewerVersion | (private) |
+| 1878 | fn | parseVersion | (internal) |
+| 1910 | fn | findPreviousVersion | (private) |
+| 1923 | fn | migrateToVersionedStorage | (internal) |
 
 ## Quotio/Services/Proxy/ProxyBridge.swift (1091 lines)
 
@@ -235,55 +108,6 @@ Symbol maps for 9 large files in this module.
 | 238 | fn | handleListenerState | (private) |
 | 254 | fn | handleNewConnection | (private) |
 | 472 | fn | createFallbackContext | (private) |
-
-## Quotio/Services/StatusBarMenuBuilder.swift (1415 lines)
-
-| Line | Kind | Name | Visibility |
-| ---- | ---- | ---- | ---------- |
-| 18 | class | StatusBarMenuBuilder | (internal) |
-| 29 | method | init | (internal) |
-| 35 | fn | buildMenu | (internal) |
-| 127 | fn | resolveSelectedProvider | (private) |
-| 136 | fn | accountsForProvider | (private) |
-| 143 | fn | buildHeaderItem | (private) |
-| 150 | fn | buildNetworkInfoItem | (private) |
-| 177 | fn | buildAccountCardItem | (private) |
-| 206 | fn | buildViewMoreAccountsItem | (private) |
-| 217 | fn | buildAntigravitySubmenu | (private) |
-| 233 | fn | showSwitchConfirmation | (private) |
-| 262 | fn | buildEmptyStateItem | (private) |
-| 269 | fn | buildActionItems | (private) |
-| 293 | class | MenuActionHandler | (internal) |
-| 302 | fn | refresh | (internal) |
-| 308 | fn | openApp | (internal) |
-| 312 | fn | quit | (internal) |
-| 316 | fn | openMainWindow | (internal) |
-| 341 | struct | MenuHeaderView | (private) |
-| 366 | struct | MenuProviderPickerView | (private) |
-| 401 | struct | ProviderFilterButton | (private) |
-| 433 | struct | ProviderIconMono | (private) |
-| 457 | struct | MenuNetworkInfoView | (private) |
-| 565 | fn | triggerCopyState | (private) |
-| 576 | fn | setCopied | (private) |
-| 587 | fn | copyButton | (private) |
-| 604 | struct | MenuAccountCardView | (private) |
-| 643 | fn | planConfig | (private) |
-| 875 | fn | formatLocalTime | (private) |
-| 894 | struct | ModelBadgeData | (private) |
-| 933 | struct | AntigravityDisplayGroup | (private) |
-| 940 | fn | menuDisplayPercent | (private) |
-| 944 | fn | menuStatusColor | (private) |
-| 962 | struct | LowestBarLayout | (private) |
-| 1042 | struct | RingGridLayout | (private) |
-| 1086 | struct | CardGridLayout | (private) |
-| 1135 | struct | ModernProgressBar | (private) |
-| 1170 | struct | PercentageBadge | (private) |
-| 1206 | struct | MenuModelDetailView | (private) |
-| 1258 | struct | MenuEmptyStateView | (private) |
-| 1273 | struct | MenuViewMoreAccountsView | (private) |
-| 1321 | mod | extension AIProvider | (private) |
-| 1343 | struct | MenuActionsView | (private) |
-| 1381 | struct | MenuBarActionButton | (private) |
 
 ## Quotio/ViewModels/QuotaViewModel.swift (1903 lines)
 
