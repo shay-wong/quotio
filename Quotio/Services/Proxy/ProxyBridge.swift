@@ -16,6 +16,42 @@
 import Foundation
 import Network
 
+private enum ProxyBridgeMessagesResponseMode: Sendable {
+    case undecided
+    case passthrough
+    case json
+    case sse
+}
+
+private final class ProxyBridgeMessagesResponseTransformState: @unchecked Sendable {
+    let isMessagesEndpoint: Bool
+    let shouldTransformToolNames: Bool
+    nonisolated(unsafe) var mode: ProxyBridgeMessagesResponseMode = .undecided
+    nonisolated(unsafe) var pendingHeaderData = Data()
+    nonisolated(unsafe) var statusLine = "HTTP/1.1 200 OK"
+    nonisolated(unsafe) var headers: [(String, String)] = []
+    nonisolated(unsafe) var jsonBodyData = Data()
+    nonisolated(unsafe) var sseLineBuffer = ""
+
+    nonisolated init(isMessagesEndpoint: Bool, shouldTransformToolNames: Bool) {
+        self.isMessagesEndpoint = isMessagesEndpoint
+        self.shouldTransformToolNames = shouldTransformToolNames
+    }
+}
+
+private struct ProxyBridgeParsedHTTPResponseHead {
+    let headerWithDelimiter: Data
+    let bodyRemainder: Data
+    let statusLine: String
+    let headers: [(String, String)]
+    let contentType: String?
+}
+
+private struct ProxyBridgeMessagesResponseProcessResult {
+    let outboundData: Data?
+    let shouldClose: Bool
+}
+
 // MARK: - Fallback Context
 
 /// Context for tracking fallback state during request processing
@@ -436,13 +472,22 @@ final class ProxyBridge {
             guard let self = self else { return }
 
             let fallbackContext = self.createFallbackContext(body: body)
-            let resolvedBody: String
+            var resolvedBody: String
+
+            let isMessagesEndpoint = path.contains("/v1/messages")
 
             if fallbackContext.hasFallback, let entry = fallbackContext.currentEntry {
                 // Replace model in body with resolved model
                 resolvedBody = self.replaceModelInBody(body, with: entry.modelId)
             } else {
                 resolvedBody = body
+            }
+
+            // Only transform tool names for entries with explicit opt-in.
+            if isMessagesEndpoint,
+               fallbackContext.currentEntry?.transformToolNames == true,
+               !resolvedBody.isEmpty {
+                resolvedBody = self.transformToolNamesInBody(resolvedBody)
             }
 
             let targetPortValue = self.targetPort
@@ -603,9 +648,383 @@ final class ProxyBridge {
         return newBody
     }
 
+    // MARK: - Tool Name Transformation
+
+    private nonisolated static let toolNameMapping: [String: String] = [
+        "todowrite": "TodoWrite",
+        "webfetch": "WebFetch",
+        "google_search": "Google_Search"
+    ]
+
+    private nonisolated func toPascalCase(_ name: String) -> String {
+        if let mapped = Self.toolNameMapping[name.lowercased()] {
+            return mapped
+        }
+        guard !name.isEmpty else { return name }
+        return name.prefix(1).uppercased() + name.dropFirst()
+    }
+
+    private nonisolated func transformToolNamesInBody(_ body: String) -> String {
+        guard let bodyData = body.data(using: .utf8),
+              var json = try? JSONSerialization.jsonObject(with: bodyData) as? [String: Any] else {
+            return body
+        }
+
+        var modified = false
+
+        if var tools = json["tools"] as? [[String: Any]] {
+            for i in tools.indices {
+                if let name = tools[i]["name"] as? String {
+                    let newName = toPascalCase(name)
+                    if newName != name {
+                        tools[i]["name"] = newName
+                        modified = true
+                    }
+                }
+            }
+            if modified {
+                json["tools"] = tools
+            }
+        }
+
+        if var messages = json["messages"] as? [[String: Any]] {
+            for i in messages.indices {
+                guard var content = messages[i]["content"] as? [[String: Any]] else { continue }
+                var contentModified = false
+
+                for j in content.indices {
+                    guard let blockType = content[j]["type"] as? String else { continue }
+
+                    if blockType == "tool_use" {
+                        if let name = content[j]["name"] as? String {
+                            let newName = toPascalCase(name)
+                            if newName != name {
+                                content[j]["name"] = newName
+                                contentModified = true
+                            }
+                        }
+                    }
+                }
+
+                if contentModified {
+                    messages[i]["content"] = content
+                    modified = true
+                }
+            }
+            if modified {
+                json["messages"] = messages
+            }
+        }
+
+        guard modified else { return body }
+
+        guard let newData = try? JSONSerialization.data(withJSONObject: json, options: [.sortedKeys]),
+              let newBody = String(data: newData, encoding: .utf8) else {
+            return body
+        }
+
+        return newBody
+    }
+
     /// Check why a response should trigger fallback (if any)
     private nonisolated func fallbackReason(responseData: Data) -> FallbackTriggerReason? {
         return FallbackFormatConverter.fallbackReason(responseData: responseData)
+    }
+
+    // MARK: - Messages Response Transformation
+
+    private nonisolated func processMessagesResponseChunk(
+        chunk: Data?,
+        isComplete: Bool,
+        state: ProxyBridgeMessagesResponseTransformState
+    ) -> ProxyBridgeMessagesResponseProcessResult {
+        guard state.isMessagesEndpoint else {
+            return ProxyBridgeMessagesResponseProcessResult(outboundData: chunk, shouldClose: isComplete)
+        }
+
+        guard state.shouldTransformToolNames else {
+            return ProxyBridgeMessagesResponseProcessResult(outboundData: chunk, shouldClose: isComplete)
+        }
+
+        switch state.mode {
+        case .undecided:
+            if let chunk, !chunk.isEmpty {
+                state.pendingHeaderData.append(chunk)
+            }
+
+            guard let parsedHead = parseHTTPResponseHead(from: state.pendingHeaderData) else {
+                if isComplete {
+                    let passthrough = state.pendingHeaderData
+                    state.pendingHeaderData.removeAll(keepingCapacity: false)
+                    return ProxyBridgeMessagesResponseProcessResult(
+                        outboundData: passthrough.isEmpty ? nil : passthrough,
+                        shouldClose: true
+                    )
+                }
+
+                return ProxyBridgeMessagesResponseProcessResult(outboundData: nil, shouldClose: false)
+            }
+
+            state.pendingHeaderData.removeAll(keepingCapacity: false)
+            state.statusLine = parsedHead.statusLine
+            state.headers = parsedHead.headers
+
+            let contentType = parsedHead.contentType?.lowercased() ?? ""
+
+            if contentType.contains("text/event-stream") {
+                state.mode = .sse
+
+                var outbound = parsedHead.headerWithDelimiter
+                if let transformed = transformSSEChunk(
+                    bodyChunk: parsedHead.bodyRemainder,
+                    isFinalChunk: isComplete,
+                    state: state
+                ), !transformed.isEmpty {
+                    outbound.append(transformed)
+                }
+
+                return ProxyBridgeMessagesResponseProcessResult(outboundData: outbound, shouldClose: isComplete)
+            }
+
+            if contentType.contains("application/json") {
+                state.mode = .json
+                state.jsonBodyData.append(parsedHead.bodyRemainder)
+
+                guard isComplete else {
+                    return ProxyBridgeMessagesResponseProcessResult(outboundData: nil, shouldClose: false)
+                }
+
+                let transformedBody = transformNonStreamingMessagesResponseBody(state.jsonBodyData)
+                let rebuiltResponse = rebuildHTTPResponse(
+                    statusLine: state.statusLine,
+                    headers: state.headers,
+                    body: transformedBody
+                )
+
+                return ProxyBridgeMessagesResponseProcessResult(outboundData: rebuiltResponse, shouldClose: true)
+            }
+
+            state.mode = .passthrough
+            var passthrough = parsedHead.headerWithDelimiter
+            passthrough.append(parsedHead.bodyRemainder)
+            return ProxyBridgeMessagesResponseProcessResult(outboundData: passthrough, shouldClose: isComplete)
+
+        case .passthrough:
+            return ProxyBridgeMessagesResponseProcessResult(outboundData: chunk, shouldClose: isComplete)
+
+        case .json:
+            if let chunk, !chunk.isEmpty {
+                state.jsonBodyData.append(chunk)
+            }
+
+            guard isComplete else {
+                return ProxyBridgeMessagesResponseProcessResult(outboundData: nil, shouldClose: false)
+            }
+
+            let transformedBody = transformNonStreamingMessagesResponseBody(state.jsonBodyData)
+            let rebuiltResponse = rebuildHTTPResponse(
+                statusLine: state.statusLine,
+                headers: state.headers,
+                body: transformedBody
+            )
+            return ProxyBridgeMessagesResponseProcessResult(outboundData: rebuiltResponse, shouldClose: true)
+
+        case .sse:
+            let transformedChunk = transformSSEChunk(
+                bodyChunk: chunk ?? Data(),
+                isFinalChunk: isComplete,
+                state: state
+            )
+            return ProxyBridgeMessagesResponseProcessResult(outboundData: transformedChunk, shouldClose: isComplete)
+        }
+    }
+
+    private nonisolated func parseHTTPResponseHead(from data: Data) -> ProxyBridgeParsedHTTPResponseHead? {
+        let separator = Data("\r\n\r\n".utf8)
+        guard let range = data.range(of: separator) else {
+            return nil
+        }
+
+        let headerWithDelimiter = data.subdata(in: data.startIndex..<range.upperBound)
+        let headerOnly = data.subdata(in: data.startIndex..<range.lowerBound)
+        let bodyRemainder = data.subdata(in: range.upperBound..<data.endIndex)
+
+        guard let headerString = String(data: headerOnly, encoding: .utf8) else {
+            return nil
+        }
+
+        let lines = headerString.components(separatedBy: "\r\n")
+        guard let statusLine = lines.first, !statusLine.isEmpty else {
+            return nil
+        }
+
+        var headers: [(String, String)] = []
+        var contentType: String?
+        for line in lines.dropFirst() where !line.isEmpty {
+            guard let colonIndex = line.firstIndex(of: ":") else { continue }
+            let name = String(line[..<colonIndex]).trimmingCharacters(in: .whitespaces)
+            let value = String(line[line.index(after: colonIndex)...]).trimmingCharacters(in: .whitespaces)
+            headers.append((name, value))
+            if name.lowercased() == "content-type" {
+                contentType = value
+            }
+        }
+
+        return ProxyBridgeParsedHTTPResponseHead(
+            headerWithDelimiter: headerWithDelimiter,
+            bodyRemainder: bodyRemainder,
+            statusLine: statusLine,
+            headers: headers,
+            contentType: contentType
+        )
+    }
+
+    private nonisolated func rebuildHTTPResponse(
+        statusLine: String,
+        headers: [(String, String)],
+        body: Data
+    ) -> Data {
+        var hasConnectionHeader = false
+        var responseHeader = "\(statusLine)\r\n"
+
+        for (name, value) in headers {
+            let lowerName = name.lowercased()
+            if lowerName == "content-length" || lowerName == "transfer-encoding" {
+                continue
+            }
+            if lowerName == "connection" {
+                hasConnectionHeader = true
+            }
+            responseHeader += "\(name): \(value)\r\n"
+        }
+
+        if !hasConnectionHeader {
+            responseHeader += "Connection: close\r\n"
+        }
+
+        responseHeader += "Content-Length: \(body.count)\r\n"
+        responseHeader += "\r\n"
+
+        var responseData = Data(responseHeader.utf8)
+        responseData.append(body)
+        return responseData
+    }
+
+    private nonisolated func transformNonStreamingMessagesResponseBody(_ body: Data) -> Data {
+        guard var json = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+              var content = json["content"] as? [[String: Any]] else {
+            return body
+        }
+
+        var modified = false
+
+        for i in content.indices {
+            guard (content[i]["type"] as? String) == "tool_use",
+                  var input = content[i]["input"] as? [String: Any] else {
+                continue
+            }
+
+            var inputModified = false
+            for (key, value) in input {
+                guard let stringValue = value as? String,
+                      stringValue.hasPrefix("[") || stringValue.hasPrefix("{") else {
+                    continue
+                }
+
+                guard let jsonData = stringValue.data(using: .utf8),
+                      let parsedValue = try? JSONSerialization.jsonObject(with: jsonData) else {
+                    continue
+                }
+
+                input[key] = parsedValue
+                inputModified = true
+            }
+
+            if inputModified {
+                content[i]["input"] = input
+                modified = true
+            }
+        }
+
+        guard modified else { return body }
+        json["content"] = content
+
+        guard let transformedData = try? JSONSerialization.data(withJSONObject: json, options: [.sortedKeys]) else {
+            return body
+        }
+        return transformedData
+    }
+
+    private nonisolated func transformSSEChunk(
+        bodyChunk: Data,
+        isFinalChunk: Bool,
+        state: ProxyBridgeMessagesResponseTransformState
+    ) -> Data? {
+        var buffer = state.sseLineBuffer + String(decoding: bodyChunk, as: UTF8.self)
+        var output = ""
+
+        while let newlineIndex = buffer.firstIndex(of: "\n") {
+            let endIndex = buffer.index(after: newlineIndex)
+            let lineWithDelimiter = String(buffer[..<endIndex])
+            buffer.removeSubrange(buffer.startIndex..<endIndex)
+
+            var line = lineWithDelimiter
+            var delimiter = "\n"
+            if line.hasSuffix("\r\n") {
+                line.removeLast(2)
+                delimiter = "\r\n"
+            } else if line.hasSuffix("\n") {
+                line.removeLast()
+            }
+
+            output += transformSSELine(line)
+            output += delimiter
+        }
+
+        if isFinalChunk {
+            if !buffer.isEmpty {
+                output += transformSSELine(buffer)
+            }
+            state.sseLineBuffer = ""
+        } else {
+            state.sseLineBuffer = buffer
+        }
+
+        guard !output.isEmpty else { return nil }
+        return Data(output.utf8)
+    }
+
+    private nonisolated func transformSSELine(_ line: String) -> String {
+        guard line.hasPrefix("data:") else { return line }
+
+        let jsonString = String(line.dropFirst(5)).trimmingCharacters(in: .whitespaces)
+        guard !jsonString.isEmpty, jsonString != "[DONE]" else {
+            return line
+        }
+
+        guard let jsonData = jsonString.data(using: .utf8),
+              var json = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any],
+              (json["type"] as? String) == "content_block_start",
+              var contentBlock = json["content_block"] as? [String: Any],
+              (contentBlock["type"] as? String) == "tool_use",
+              let name = contentBlock["name"] as? String else {
+            return line
+        }
+
+        let newName = toPascalCase(name)
+        guard newName != name else {
+            return line
+        }
+
+        contentBlock["name"] = newName
+        json["content_block"] = contentBlock
+
+        guard let transformedData = try? JSONSerialization.data(withJSONObject: json, options: [.sortedKeys]),
+              let transformedJSON = String(data: transformedData, encoding: .utf8) else {
+            return line
+        }
+
+        return "data: \(transformedJSON)"
     }
 
     private nonisolated func responseBodySnippet(from responseData: Data, limit: Int = 512) -> String? {
@@ -766,7 +1185,11 @@ final class ProxyBridge {
                             path: capturedPath,
                             version: capturedVersion,
                             targetPort: targetPort,
-                            targetHost: targetHost
+                            targetHost: targetHost,
+                            responseTransformState: ProxyBridgeMessagesResponseTransformState(
+                                isMessagesEndpoint: capturedPath.contains("/v1/messages"),
+                                shouldTransformToolNames: fallbackContext.currentEntry?.transformToolNames == true
+                            )
                         )
                     }
                 })
@@ -800,7 +1223,8 @@ final class ProxyBridge {
         path: String,
         version: String,
         targetPort: UInt16,
-        targetHost: String
+        targetHost: String,
+        responseTransformState: ProxyBridgeMessagesResponseTransformState
     ) {
         targetConnection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isComplete, error in
             guard let self = self else { return }
@@ -821,6 +1245,8 @@ final class ProxyBridge {
                 accumulatedResponse = responseData
             }
 
+            let isMessagesEndpoint = path.contains("/v1/messages")
+
             // Check for quota exceeded BEFORE forwarding to client (within first 4KB to catch streaming errors)
             let quotaCheckThreshold = 4096
             if accumulatedResponse.count <= quotaCheckThreshold && !accumulatedResponse.isEmpty && fallbackContext.hasFallback {
@@ -832,7 +1258,10 @@ final class ProxyBridge {
 
                     if isSignatureError && !fallbackContext.triedSanitization,
                        let currentEntry = fallbackContext.currentEntry {
-                        let sanitizedBody = self.sanitizeThinkingBlocks(fallbackContext.originalBody, targetModelId: currentEntry.modelId)
+                        var sanitizedBody = self.sanitizeThinkingBlocks(fallbackContext.originalBody, targetModelId: currentEntry.modelId)
+                        if isMessagesEndpoint, currentEntry.transformToolNames {
+                            sanitizedBody = self.transformToolNamesInBody(sanitizedBody)
+                        }
 
                         if sanitizedBody != fallbackContext.originalBody {
                             targetConnection.cancel()
@@ -885,7 +1314,10 @@ final class ProxyBridge {
                             )
                         }
 
-                        let nextBody = self.replaceModelInBody(fallbackContext.originalBody, with: nextEntry.modelId)
+                        var nextBody = self.replaceModelInBody(fallbackContext.originalBody, with: nextEntry.modelId)
+                        if isMessagesEndpoint, nextEntry.transformToolNames {
+                            nextBody = self.transformToolNamesInBody(nextBody)
+                        }
 
                         self.forwardRequest(
                             method: method,
@@ -907,49 +1339,36 @@ final class ProxyBridge {
                 }
             }
 
-            if let data = data, !data.isEmpty {
-                // Forward chunk to client
-                originalConnection.send(content: data, completion: .contentProcessed { sendError in
-                    if isComplete {
-                        // Request complete - record metadata
-                        self.recordCompletion(
-                            connectionId: connectionId,
-                            startTime: startTime,
-                            requestSize: requestSize,
-                            responseSize: accumulatedResponse.count,
-                            responseData: accumulatedResponse,
-                            metadata: metadata,
-                            fallbackContext: fallbackContext
-                        )
+            let transformResult = self.processMessagesResponseChunk(
+                chunk: data,
+                isComplete: isComplete,
+                state: responseTransformState
+            )
 
-                        targetConnection.cancel()
-                        originalConnection.send(content: nil, isComplete: true, completion: .contentProcessed { _ in
-                            originalConnection.cancel()
-                        })
-                    } else {
-                        // Continue streaming - use async dispatch to break recursion stack
-                        DispatchQueue.global(qos: .userInitiated).async {
-                            self.receiveResponse(
-                                from: targetConnection,
-                                to: originalConnection,
-                                connectionId: connectionId,
-                                startTime: startTime,
-                                requestSize: requestSize,
-                                metadata: metadata,
-                                responseData: accumulatedResponse,
-                                fallbackContext: fallbackContext,
-                                headers: headers,
-                                method: method,
-                                path: path,
-                                version: version,
-                                targetPort: targetPort,
-                                targetHost: targetHost
-                            )
-                        }
-                    }
-                })
-            } else if isComplete {
-                // Record completion
+            let continueStreaming: @Sendable () -> Void = {
+                DispatchQueue.global(qos: .userInitiated).async {
+                    self.receiveResponse(
+                        from: targetConnection,
+                        to: originalConnection,
+                        connectionId: connectionId,
+                        startTime: startTime,
+                        requestSize: requestSize,
+                        metadata: metadata,
+                        responseData: accumulatedResponse,
+                        fallbackContext: fallbackContext,
+                        headers: headers,
+                        method: method,
+                        path: path,
+                        version: version,
+                        targetPort: targetPort,
+                        targetHost: targetHost,
+                        responseTransformState: responseTransformState
+                    )
+                }
+            }
+
+            let finishResponse: @Sendable () -> Void = {
+                // Request complete - record metadata
                 self.recordCompletion(
                     connectionId: connectionId,
                     startTime: startTime,
@@ -964,6 +1383,26 @@ final class ProxyBridge {
                 originalConnection.send(content: nil, isComplete: true, completion: .contentProcessed { _ in
                     originalConnection.cancel()
                 })
+            }
+
+            if let outbound = transformResult.outboundData, !outbound.isEmpty {
+                originalConnection.send(content: outbound, completion: .contentProcessed { sendError in
+                    if sendError != nil {
+                        targetConnection.cancel()
+                        originalConnection.cancel()
+                        return
+                    }
+
+                    if transformResult.shouldClose {
+                        finishResponse()
+                    } else {
+                        continueStreaming()
+                    }
+                })
+            } else if transformResult.shouldClose {
+                finishResponse()
+            } else {
+                continueStreaming()
             }
         }
     }

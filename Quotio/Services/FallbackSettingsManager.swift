@@ -226,9 +226,9 @@ final class FallbackSettingsManager {
     // MARK: - Fallback Entry Management
 
     /// Add a fallback entry to a virtual model
-    func addFallbackEntry(to modelId: UUID, provider: AIProvider, modelName: String) {
+    func addFallbackEntry(to modelId: UUID, provider: AIProvider, modelName: String, transformToolNames: Bool = false) {
         guard let index = configuration.virtualModels.firstIndex(where: { $0.id == modelId }) else { return }
-        configuration.virtualModels[index].addEntry(provider: provider, modelId: modelName)
+        configuration.virtualModels[index].addEntry(provider: provider, modelId: modelName, transformToolNames: transformToolNames)
     }
 
     /// Remove a fallback entry from a virtual model
@@ -262,6 +262,28 @@ final class FallbackSettingsManager {
         clearRouteState(for: virtualModelName)
     }
 
+    /// Toggle tool-name transformation for a fallback entry
+    func toggleFallbackEntryTransformToolNames(in modelId: UUID, entryId: UUID) {
+        guard let modelIndex = configuration.virtualModels.firstIndex(where: { $0.id == modelId }),
+              let entryIndex = configuration.virtualModels[modelIndex].fallbackEntries.firstIndex(where: { $0.id == entryId }) else { return }
+        let virtualModelName = configuration.virtualModels[modelIndex].name
+        configuration.virtualModels[modelIndex].fallbackEntries[entryIndex].transformToolNames.toggle()
+
+        // Clear cached route state when routing behavior changes
+        clearRouteState(for: virtualModelName)
+    }
+
+    /// Set tool-name transformation for a fallback entry
+    func setFallbackEntryTransformToolNames(in modelId: UUID, entryId: UUID, enabled: Bool) {
+        guard let modelIndex = configuration.virtualModels.firstIndex(where: { $0.id == modelId }),
+              let entryIndex = configuration.virtualModels[modelIndex].fallbackEntries.firstIndex(where: { $0.id == entryId }) else { return }
+        let virtualModelName = configuration.virtualModels[modelIndex].name
+        configuration.virtualModels[modelIndex].fallbackEntries[entryIndex].transformToolNames = enabled
+
+        // Clear cached route state when routing behavior changes
+        clearRouteState(for: virtualModelName)
+    }
+
 /// Set enabled state for multiple fallback entries
     func setFallbackEntriesEnabled(in modelId: UUID, entryIds: Set<UUID>, enabled: Bool) {
         guard let modelIndex = configuration.virtualModels.firstIndex(where: { $0.id == modelId }) else { return }
@@ -273,6 +295,21 @@ final class FallbackSettingsManager {
             }
         }
 
+        clearRouteState(for: virtualModelName)
+    }
+
+    /// Set tool-name transformation state for multiple fallback entries
+    func setFallbackEntriesTransformToolNames(in modelId: UUID, entryIds: Set<UUID>, enabled: Bool) {
+        guard let modelIndex = configuration.virtualModels.firstIndex(where: { $0.id == modelId }) else { return }
+        let virtualModelName = configuration.virtualModels[modelIndex].name
+
+        for entryId in entryIds {
+            if let entryIndex = configuration.virtualModels[modelIndex].fallbackEntries.firstIndex(where: { $0.id == entryId }) {
+                configuration.virtualModels[modelIndex].fallbackEntries[entryIndex].transformToolNames = enabled
+            }
+        }
+
+        // Clear cached route state when routing behavior changes
         clearRouteState(for: virtualModelName)
     }
 

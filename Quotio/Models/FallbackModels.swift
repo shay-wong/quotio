@@ -64,16 +64,19 @@ struct FallbackEntry: Codable, Identifiable, Hashable, Sendable {
     let modelId: String
     var priority: Int
     var isEnabled: Bool
+    /// Transforms tool names between lowercase (OpenCode) and PascalCase (Anthropic API)
+    var transformToolNames: Bool
 
-    init(id: UUID = UUID(), provider: AIProvider, modelId: String, priority: Int, isEnabled: Bool = true) {
+    init(id: UUID = UUID(), provider: AIProvider, modelId: String, priority: Int, isEnabled: Bool = true, transformToolNames: Bool = false) {
         self.id = id
         self.provider = provider
         self.modelId = modelId
         self.priority = priority
         self.isEnabled = isEnabled
+        self.transformToolNames = transformToolNames
     }
 
-    // Backward compatible decoding: isEnabled defaults to true if missing in old data
+    // Backward compatible decoding: isEnabled defaults to true, transformToolNames defaults to false if missing
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(UUID.self, forKey: .id)
@@ -81,10 +84,11 @@ struct FallbackEntry: Codable, Identifiable, Hashable, Sendable {
         modelId = try container.decode(String.self, forKey: .modelId)
         priority = try container.decode(Int.self, forKey: .priority)
         isEnabled = try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true
+        transformToolNames = try container.decodeIfPresent(Bool.self, forKey: .transformToolNames) ?? false
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, provider, modelId, priority, isEnabled
+        case id, provider, modelId, priority, isEnabled, transformToolNames
     }
 
     /// Display name for UI
@@ -129,9 +133,9 @@ struct VirtualModel: Codable, Identifiable, Hashable, Sendable {
     }
 
     /// Add a new entry at the end of the chain
-    mutating func addEntry(provider: AIProvider, modelId: String) {
+    mutating func addEntry(provider: AIProvider, modelId: String, transformToolNames: Bool = false) {
         let nextPriority = (fallbackEntries.map(\.priority).max() ?? 0) + 1
-        let entry = FallbackEntry(provider: provider, modelId: modelId, priority: nextPriority)
+        let entry = FallbackEntry(provider: provider, modelId: modelId, priority: nextPriority, transformToolNames: transformToolNames)
         fallbackEntries.append(entry)
     }
 
