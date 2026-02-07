@@ -76,49 +76,10 @@ struct FallbackScreen: View {
             )
         }
         .sheet(item: $addingEntryToModelId) { modelId in
-            let virtualModel = fallbackSettings.virtualModels.first(where: { $0.id == modelId })
-            AddFallbackEntrySheet(
-                virtualModelId: modelId,
-                virtualModelName: virtualModel?.name ?? "",
-                existingEntries: virtualModel?.fallbackEntries ?? [],
-                availableModels: availableModels,
-                onAdd: { provider, modelName in
-                    fallbackSettings.addFallbackEntry(to: modelId, provider: provider, modelName: modelName)
-                },
-                onDismiss: {
-                    addingEntryToModelId = nil
-                }
-            )
+            addFallbackEntrySheet(for: modelId)
         }
         .sheet(item: $editingGroupModel) { model in
-            EditVirtualModelSheet(
-                virtualModelId: model.id,
-                virtualModelName: model.name,
-                availableModels: availableModels,
-                getEntries: {
-                    fallbackSettings.virtualModels.first(where: { $0.id == model.id })?.fallbackEntries ?? []
-                },
-                onAddEntry: { provider, modelName in
-                    fallbackSettings.addFallbackEntry(to: model.id, provider: provider, modelName: modelName)
-                },
-                onToggleEntry: { entryId in
-                    fallbackSettings.toggleFallbackEntry(in: model.id, entryId: entryId)
-                },
-                onSetEntriesEnabled: { entryIds, enabled in
-                    fallbackSettings.setFallbackEntriesEnabled(in: model.id, entryIds: entryIds, enabled: enabled)
-                },
-                onDeleteEntries: { entryIds in
-                    for entryId in entryIds {
-                        fallbackSettings.removeFallbackEntry(from: model.id, entryId: entryId)
-                    }
-                },
-                onMoveEntry: { source, destination in
-                    fallbackSettings.moveFallbackEntry(in: model.id, from: source, to: destination)
-                },
-                onDismiss: {
-                    editingGroupModel = nil
-                }
-            )
+            editVirtualModelSheet(for: model)
         }
         .task {
             await loadModelsIfNeeded()
@@ -410,6 +371,9 @@ struct FallbackScreen: View {
                         onToggleEntry: { entryId in
                             fallbackSettings.toggleFallbackEntry(in: model.id, entryId: entryId)
                         },
+                        onToggleEntryTransformToolNames: { entryId in
+                            fallbackSettings.toggleFallbackEntryTransformToolNames(in: model.id, entryId: entryId)
+                        },
                         onDeleteEntry: { entryId in
                             fallbackSettings.removeFallbackEntry(from: model.id, entryId: entryId)
                         },
@@ -498,6 +462,7 @@ struct VirtualModelRow: View {
     let onDelete: () -> Void
     let onAddEntry: () -> Void
     let onToggleEntry: (UUID) -> Void
+    let onToggleEntryTransformToolNames: (UUID) -> Void
     let onDeleteEntry: (UUID) -> Void
     let onMoveEntry: (IndexSet, Int) -> Void
 
@@ -535,6 +500,9 @@ struct VirtualModelRow: View {
                     isEnabled: isGlobalEnabled && model.isEnabled,
                     onToggle: {
                         onToggleEntry(entry.id)
+                    },
+                    onToggleTransformToolNames: {
+                        onToggleEntryTransformToolNames(entry.id)
                     },
                     onDelete: {
                         onDeleteEntry(entry.id)
@@ -652,6 +620,7 @@ struct FallbackEntryRow: View {
     let entry: FallbackEntry
     let isEnabled: Bool
     let onToggle: () -> Void
+    let onToggleTransformToolNames: () -> Void
     let onDelete: () -> Void
 
     @State private var showDeleteConfirmation = false
@@ -691,6 +660,17 @@ struct FallbackEntryRow: View {
                             .foregroundStyle(.secondary)
                             .clipShape(Capsule())
                     }
+
+                    if entry.transformToolNames {
+                        Text("fallback.transformToolNames".localized())
+                            .font(.caption2)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.blue.opacity(0.2))
+                            .foregroundStyle(.blue)
+                            .clipShape(Capsule())
+                            .help("fallback.transformToolNamesHelp".localized())
+                    }
                 }
 
                 Text(entry.modelId)
@@ -711,6 +691,16 @@ struct FallbackEntryRow: View {
             .buttonStyle(.plain)
             .disabled(!isEnabled)
 
+            // Transform Tool Names toggle button
+            Button {
+                onToggleTransformToolNames()
+            } label: {
+                Image(systemName: "arrow.left.arrow.right")
+                    .foregroundStyle(entry.transformToolNames ? .blue : .secondary)
+            }
+            .buttonStyle(.plain)
+            .help("fallback.transformToolNamesHelp".localized())
+
             // Delete button
             Button {
                 showDeleteConfirmation = true
@@ -730,6 +720,15 @@ struct FallbackEntryRow: View {
                       systemImage: entry.isEnabled ? "xmark.circle" : "checkmark.circle")
             }
 
+            Button {
+                onToggleTransformToolNames()
+            } label: {
+                Label(
+                    entry.transformToolNames ? "fallback.disableTransformToolNames".localized() : "fallback.enableTransformToolNames".localized(),
+                    systemImage: "arrow.left.arrow.right"
+                )
+            }
+
             Divider()
 
             Button(role: .destructive) {
@@ -744,5 +743,68 @@ struct FallbackEntryRow: View {
             }
             Button("action.cancel".localized(), role: .cancel) {}
         }
+    }
+}
+
+// MARK: - Sheet Builder Extensions
+
+extension FallbackScreen {
+    /// Builds the AddFallbackEntrySheet for a given model ID
+    /// Extracted to reduce body complexity for Swift compiler
+    @ViewBuilder
+    private func addFallbackEntrySheet(for modelId: UUID) -> some View {
+        let virtualModel = fallbackSettings.virtualModels.first(where: { $0.id == modelId })
+        AddFallbackEntrySheet(
+            virtualModelId: modelId,
+            virtualModelName: virtualModel?.name ?? "",
+            existingEntries: virtualModel?.fallbackEntries ?? [],
+            availableModels: availableModels,
+            onAdd: { (provider: AIProvider, modelName: String, transformToolNames: Bool) in
+                fallbackSettings.addFallbackEntry(to: modelId, provider: provider, modelName: modelName, transformToolNames: transformToolNames)
+            },
+            onDismiss: {
+                addingEntryToModelId = nil
+            }
+        )
+    }
+    
+    /// Builds the EditVirtualModelSheet for a given model
+    /// Extracted to reduce body complexity for Swift compiler
+    @ViewBuilder
+    private func editVirtualModelSheet(for model: VirtualModel) -> some View {
+        EditVirtualModelSheet(
+            virtualModelId: model.id,
+            virtualModelName: model.name,
+            availableModels: availableModels,
+            getEntries: {
+                fallbackSettings.virtualModels.first(where: { $0.id == model.id })?.fallbackEntries ?? []
+            },
+            onAddEntry: { (provider: AIProvider, modelName: String, transformToolNames: Bool) in
+                fallbackSettings.addFallbackEntry(to: model.id, provider: provider, modelName: modelName, transformToolNames: transformToolNames)
+            },
+            onToggleEntry: { entryId in
+                fallbackSettings.toggleFallbackEntry(in: model.id, entryId: entryId)
+            },
+            onToggleEntryTransformToolNames: { entryId in
+                fallbackSettings.toggleFallbackEntryTransformToolNames(in: model.id, entryId: entryId)
+            },
+            onSetEntriesEnabled: { entryIds, enabled in
+                fallbackSettings.setFallbackEntriesEnabled(in: model.id, entryIds: entryIds, enabled: enabled)
+            },
+            onSetEntriesTransformToolNames: { entryIds, enabled in
+                fallbackSettings.setFallbackEntriesTransformToolNames(in: model.id, entryIds: entryIds, enabled: enabled)
+            },
+            onDeleteEntries: { entryIds in
+                for entryId in entryIds {
+                    fallbackSettings.removeFallbackEntry(from: model.id, entryId: entryId)
+                }
+            },
+            onMoveEntry: { source, destination in
+                fallbackSettings.moveFallbackEntry(in: model.id, from: source, to: destination)
+            },
+            onDismiss: {
+                editingGroupModel = nil
+            }
+        )
     }
 }

@@ -115,7 +115,7 @@ struct AddFallbackEntrySheet: View {
     let virtualModelName: String
     let existingEntries: [FallbackEntry]
     let availableModels: [AvailableModel]
-    let onAdd: (AIProvider, String) -> Void
+    let onAdd: (AIProvider, String, Bool) -> Void
     let onDismiss: () -> Void
 
     @State private var selectedModelIds: Set<String> = []
@@ -123,6 +123,7 @@ struct AddFallbackEntrySheet: View {
     @State private var showValidationError = false
     @State private var cachedFilteredModels: [AvailableModel] = []
     @State private var isLoading = true
+    @State private var transformToolNames = false
 
     private var virtualModelType: ModelType {
         ModelType.detect(from: virtualModelName)
@@ -321,6 +322,19 @@ struct AddFallbackEntrySheet: View {
             }
             .frame(maxWidth: 400)
 
+            VStack(alignment: .leading, spacing: 6) {
+                Toggle(isOn: $transformToolNames) {
+                    Text("fallback.transformToolNames".localized())
+                        .font(.subheadline)
+                        .fontWeight(.medium)
+                }
+
+                Text("fallback.transformToolNamesHelp".localized())
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: 400)
+
             HStack(spacing: 16) {
                 Button("action.cancel".localized(), role: .cancel) {
                     onDismiss()
@@ -331,7 +345,7 @@ struct AddFallbackEntrySheet: View {
                     for modelId in selectedModelIds {
                         if let model = cachedFilteredModels.first(where: { $0.id == modelId }) {
                             let provider = providerFromModel(model)
-                            onAdd(provider, model.id)
+                            onAdd(provider, model.id, transformToolNames)
                         }
                     }
                     onDismiss()
@@ -375,9 +389,11 @@ struct EditVirtualModelSheet: View {
     let virtualModelName: String
     let availableModels: [AvailableModel]
     let getEntries: () -> [FallbackEntry]
-    let onAddEntry: (AIProvider, String) -> Void
+    let onAddEntry: (AIProvider, String, Bool) -> Void
     let onToggleEntry: (UUID) -> Void
+    let onToggleEntryTransformToolNames: (UUID) -> Void
     let onSetEntriesEnabled: (Set<UUID>, Bool) -> Void
+    let onSetEntriesTransformToolNames: (Set<UUID>, Bool) -> Void
     let onDeleteEntries: (Set<UUID>) -> Void
     let onMoveEntry: (IndexSet, Int) -> Void
     let onDismiss: () -> Void
@@ -403,6 +419,16 @@ struct EditVirtualModelSheet: View {
     private var selectedEntriesAllDisabled: Bool {
         let selectedEntries = entries.filter { selectedEntryIds.contains($0.id) }
         return selectedEntries.allSatisfy { !$0.isEnabled }
+    }
+
+    private var selectedEntriesAllTransformEnabled: Bool {
+        let selectedEntries = entries.filter { selectedEntryIds.contains($0.id) }
+        return selectedEntries.allSatisfy { $0.transformToolNames }
+    }
+
+    private var selectedEntriesAllTransformDisabled: Bool {
+        let selectedEntries = entries.filter { selectedEntryIds.contains($0.id) }
+        return selectedEntries.allSatisfy { !$0.transformToolNames }
     }
 
     var body: some View {
@@ -467,6 +493,34 @@ struct EditVirtualModelSheet: View {
                                     HStack(spacing: 4) {
                                         Image(systemName: "xmark.circle")
                                         Text("fallback.disableSelected".localized())
+                                    }
+                                    .font(.caption)
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            }
+
+                            if !selectedEntriesAllTransformEnabled {
+                                Button {
+                                    onSetEntriesTransformToolNames(selectedEntryIds, true)
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "arrow.left.arrow.right")
+                                        Text("fallback.enableTransformToolNames".localized())
+                                    }
+                                    .font(.caption)
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            }
+
+                            if !selectedEntriesAllTransformDisabled {
+                                Button {
+                                    onSetEntriesTransformToolNames(selectedEntryIds, false)
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "arrow.left.arrow.right")
+                                        Text("fallback.disableTransformToolNames".localized())
                                     }
                                     .font(.caption)
                                 }
@@ -548,6 +602,17 @@ struct EditVirtualModelSheet: View {
                                                     .foregroundStyle(.secondary)
                                                     .clipShape(Capsule())
                                             }
+
+                                            if entry.transformToolNames {
+                                                Text("fallback.transformToolNames".localized())
+                                                    .font(.caption2)
+                                                    .padding(.horizontal, 6)
+                                                    .padding(.vertical, 2)
+                                                    .background(Color.blue.opacity(0.2))
+                                                    .foregroundStyle(.blue)
+                                                    .clipShape(Capsule())
+                                                    .help("fallback.transformToolNamesHelp".localized())
+                                            }
                                         }
                                         Text(entry.modelId)
                                             .font(.caption)
@@ -564,6 +629,15 @@ struct EditVirtualModelSheet: View {
                                             .foregroundStyle(entry.isEnabled ? .green : .secondary)
                                     }
                                     .buttonStyle(.plain)
+
+                                    Button {
+                                        onToggleEntryTransformToolNames(entry.id)
+                                    } label: {
+                                        Image(systemName: "arrow.left.arrow.right")
+                                            .foregroundStyle(entry.transformToolNames ? .blue : .secondary)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help("fallback.transformToolNamesHelp".localized())
                                 }
                                 .padding(.vertical, 4)
                             }
@@ -606,8 +680,8 @@ struct EditVirtualModelSheet: View {
                 virtualModelName: virtualModelName,
                 existingEntries: getEntries(),
                 availableModels: availableModels,
-                onAdd: { provider, modelName in
-                    onAddEntry(provider, modelName)
+                onAdd: { provider, modelName, transformToolNames in
+                    onAddEntry(provider, modelName, transformToolNames)
                 },
                 onDismiss: {
                     showAddSheet = false
