@@ -166,8 +166,8 @@ final class CustomProviderService {
         enabledProviders.toYAMLSections()
     }
     
-    /// Update the CLIProxyAPI config file to include custom providers
-    func syncToConfigFile(configPath: String) throws {
+    /// Update the CLIProxyAPI config file to include custom providers and app field values
+    func syncToConfigFile(configPath: String, includeFields: Bool = false) throws {
         guard fileManager.fileExists(atPath: configPath) else {
             throw CustomProviderError.configFileNotFound
         }
@@ -176,18 +176,29 @@ final class CustomProviderService {
         defer { ConfigFileWatcher.shared.ignoreChanges = false }
         
         let content = try String(contentsOfFile: configPath, encoding: .utf8)
-        let updatedContent = applyCustomProviders(to: content)
+        var updatedContent = applyCustomProviders(to: content)
+        
+        if includeFields {
+            let appSnapshot = ProxyConfigSnapshotService.shared.snapshotFromAppLocal()
+            updatedContent = ProxyConfigSnapshotService.shared.applyAppValuesToYAML(updatedContent, from: appSnapshot)
+        }
         
         try updatedContent.write(toFile: configPath, atomically: true, encoding: .utf8)
     }
 
     /// Update config using Management API
-    func syncToConfig(apiClient: ManagementAPIClient) async throws {
+    func syncToConfig(apiClient: ManagementAPIClient, includeFields: Bool = false) async throws {
         ConfigFileWatcher.shared.ignoreChanges = true
         defer { ConfigFileWatcher.shared.ignoreChanges = false }
         
         let content = try await apiClient.fetchConfigYAML()
-        let updatedContent = applyCustomProviders(to: content)
+        var updatedContent = applyCustomProviders(to: content)
+        
+        if includeFields {
+            let appSnapshot = await ProxyConfigSnapshotService.shared.snapshotFromApp(apiClient: apiClient)
+            updatedContent = ProxyConfigSnapshotService.shared.applyAppValuesToYAML(updatedContent, from: appSnapshot)
+        }
+        
         try await apiClient.updateConfigYAML(updatedContent)
     }
 
@@ -339,8 +350,13 @@ final class CustomProviderService {
         let onlyInConfig: [CustomProvider]
         let onlyInCache: [CustomProvider]
         let different: [(config: CustomProvider, cache: CustomProvider)]
+        var fieldDifferences: [ConfigFieldDifference]
         
         var hasDifferences: Bool {
+            !onlyInConfig.isEmpty || !onlyInCache.isEmpty || !different.isEmpty || !fieldDifferences.isEmpty
+        }
+        
+        var hasProviderDifferences: Bool {
             !onlyInConfig.isEmpty || !onlyInCache.isEmpty || !different.isEmpty
         }
     }
@@ -378,13 +394,19 @@ final class CustomProviderService {
             }
         }
         
-        return ConfigDifference(onlyInConfig: onlyInConfig, onlyInCache: onlyInCache, different: different)
+        return ConfigDifference(onlyInConfig: onlyInConfig, onlyInCache: onlyInCache, different: different, fieldDifferences: [])
     }
     
-    func syncFromConfig(path: String) async throws {
+    func syncFromConfig(path: String, includeFields: Bool = false, apiClient: ManagementAPIClient? = nil) async throws {
         let configProviders = try await loadFromConfigFile(path: path)
         providers = configProviders
         saveProviders()
+        
+        if includeFields {
+            let yaml = try String(contentsOfFile: path, encoding: .utf8)
+            let configSnapshot = ProxyConfigSnapshotService.shared.snapshotFromYAML(yaml)
+            await ProxyConfigSnapshotService.shared.applyConfigValuesToApp(configSnapshot, apiClient: apiClient)
+        }
     }
     
     private func areProvidersEqual(_ a: CustomProvider, _ b: CustomProvider) -> Bool {

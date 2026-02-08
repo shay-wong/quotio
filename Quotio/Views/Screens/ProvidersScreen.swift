@@ -233,13 +233,13 @@ struct ProvidersScreen: View {
                 difference: difference,
                 onSyncFromConfig: {
                     Task {
-                        try? await customProviderService.syncFromConfig(path: CLIProxyManager.shared.effectiveConfigPath)
+                        try? await customProviderService.syncFromConfig(path: CLIProxyManager.shared.effectiveConfigPath, includeFields: true, apiClient: viewModel.apiClient)
                         configDifference = nil
                     }
                 },
                 onSyncFromCache: {
                     Task {
-                        syncCustomProvidersToConfig()
+                        syncCustomProvidersToConfig(includeFields: true)
                         configDifference = nil
                     }
                 }
@@ -485,11 +485,11 @@ struct ProvidersScreen: View {
         }
     }
 
-    private func syncCustomProvidersToConfig() {
+    private func syncCustomProvidersToConfig(includeFields: Bool = false) {
         if viewModel.proxyManager.proxyStatus.running, let apiClient = viewModel.apiClient {
             Task {
                 do {
-                    try await customProviderService.syncToConfig(apiClient: apiClient)
+                    try await customProviderService.syncToConfig(apiClient: apiClient, includeFields: includeFields)
                 } catch {
                     await MainActor.run {
                         syncErrorMessage = error.localizedDescription
@@ -501,7 +501,7 @@ struct ProvidersScreen: View {
         }
 
         do {
-            try customProviderService.syncToConfigFile(configPath: CLIProxyManager.shared.effectiveConfigPath)
+            try customProviderService.syncToConfigFile(configPath: CLIProxyManager.shared.effectiveConfigPath, includeFields: includeFields)
         } catch {
             syncErrorMessage = error.localizedDescription
             showSyncError = true
@@ -514,12 +514,20 @@ struct ProvidersScreen: View {
         let configPath = CLIProxyManager.shared.effectiveConfigPath
         
         do {
-            let difference = try await customProviderService.compareWithConfig(path: configPath)
+            var difference = try await customProviderService.compareWithConfig(path: configPath)
+            
+            // Also compare scalar config fields (port, host, strategy, etc.)
+            let snapshotService = ProxyConfigSnapshotService.shared
+            let yaml = try String(contentsOfFile: configPath, encoding: .utf8)
+            let configSnapshot = snapshotService.snapshotFromYAML(yaml)
+            let appSnapshot = await snapshotService.snapshotFromApp(apiClient: viewModel.apiClient)
+            difference.fieldDifferences = snapshotService.diff(app: appSnapshot, config: configSnapshot)
             
             print("[ConfigSync] Comparison result:")
             print("  - onlyInConfig: \(difference.onlyInConfig.count) items: \(difference.onlyInConfig.map(\.name))")
             print("  - onlyInCache: \(difference.onlyInCache.count) items: \(difference.onlyInCache.map(\.name))")
             print("  - different: \(difference.different.count) items")
+            print("  - fieldDifferences: \(difference.fieldDifferences.count) items")
             print("  - hasDifferences: \(difference.hasDifferences)")
             
             guard difference.hasDifferences else { 
@@ -537,10 +545,10 @@ struct ProvidersScreen: View {
                     print("[ConfigSync] Showing sheet with difference")
                 case .syncFromConfig:
                     Task {
-                        try? await customProviderService.syncFromConfig(path: configPath)
+                        try? await customProviderService.syncFromConfig(path: configPath, includeFields: true, apiClient: viewModel.apiClient)
                     }
                 case .syncFromCache:
-                    syncCustomProvidersToConfig()
+                    syncCustomProvidersToConfig(includeFields: true)
                 }
             }
         } catch {

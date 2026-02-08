@@ -2052,9 +2052,16 @@ final class QuotaViewModel {
         let configPath = proxyManager.effectiveConfigPath
         
         do {
-            let difference = try await customProviderService.compareWithConfig(path: configPath)
+            var difference = try await customProviderService.compareWithConfig(path: configPath)
             
-            Log.proxy("ConfigSync comparison: onlyInConfig=\(difference.onlyInConfig.count), onlyInCache=\(difference.onlyInCache.count), different=\(difference.different.count)")
+            // Also compare scalar config fields (port, host, strategy, etc.)
+            let snapshotService = ProxyConfigSnapshotService.shared
+            let yaml = try String(contentsOfFile: configPath, encoding: .utf8)
+            let configSnapshot = snapshotService.snapshotFromYAML(yaml)
+            let appSnapshot = await snapshotService.snapshotFromApp(apiClient: apiClient)
+            difference.fieldDifferences = snapshotService.diff(app: appSnapshot, config: configSnapshot)
+            
+            Log.proxy("ConfigSync comparison: onlyInConfig=\(difference.onlyInConfig.count), onlyInCache=\(difference.onlyInCache.count), different=\(difference.different.count), fieldDiffs=\(difference.fieldDifferences.count)")
             
             guard difference.hasDifferences else { return }
             
@@ -2064,10 +2071,12 @@ final class QuotaViewModel {
             case .askBeforeSync:
                 configDifference = difference
             case .syncFromConfig:
-                try? await customProviderService.syncFromConfig(path: configPath)
+                try? await customProviderService.syncFromConfig(path: configPath, includeFields: true, apiClient: apiClient)
             case .syncFromCache:
                 if let client = apiClient {
-                    try? await customProviderService.syncToConfig(apiClient: client)
+                    try? await customProviderService.syncToConfig(apiClient: client, includeFields: true)
+                } else {
+                    try customProviderService.syncToConfigFile(configPath: configPath, includeFields: true)
                 }
             }
         } catch {

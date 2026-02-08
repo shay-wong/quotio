@@ -552,3 +552,104 @@ struct ConfigSyncSettings: Codable, Sendable {
     
     static let `default` = ConfigSyncSettings(customConfigPath: nil, syncMode: .askBeforeSync)
 }
+
+// MARK: - Config Field Sync
+
+/// Represents a tracked proxy config field for conflict detection
+enum ProxyConfigField: String, CaseIterable, Sendable {
+    case port
+    case host
+    case forceModelPrefix = "force-model-prefix"
+    case strategy
+    case loggingToFile = "logging-to-file"
+    case proxyURL = "proxy-url"
+    
+    var displayName: String {
+        switch self {
+        case .port: return "Port"
+        case .host: return "Host"
+        case .forceModelPrefix: return "Force Model Prefix"
+        case .strategy: return "Routing Strategy"
+        case .loggingToFile: return "Logging to File"
+        case .proxyURL: return "Proxy URL"
+        }
+    }
+    
+    var localizationKey: String {
+        "configSync.field.\(rawValue)"
+    }
+    
+    /// Regex pattern to extract value from YAML config
+    var yamlPattern: String {
+        switch self {
+        case .port:
+            return #"(?m)^port:\s*(\d+)"#
+        case .host:
+            return #"(?m)^host:\s*"?([^"\n]*)"?"#
+        case .forceModelPrefix:
+            return #"(?m)^force-model-prefix:\s*(true|false)"#
+        case .strategy:
+            return #"(?m)^\s*strategy:\s*"?([^"\n]*)"?"#
+        case .loggingToFile:
+            return #"(?m)^logging-to-file:\s*(true|false)"#
+        case .proxyURL:
+            return #"(?m)^proxy-url:\s*"?([^"\n]*)"?"#
+        }
+    }
+}
+
+struct ProxyConfigSnapshot: Sendable, Equatable {
+    var port: String?
+    var host: String?
+    var forceModelPrefix: String?
+    var strategy: String?
+    var loggingToFile: String?
+    var proxyURL: String?
+    
+    func value(for field: ProxyConfigField) -> String? {
+        switch field {
+        case .port: return port
+        case .host: return host
+        case .forceModelPrefix: return forceModelPrefix
+        case .strategy: return strategy
+        case .loggingToFile: return loggingToFile
+        case .proxyURL: return proxyURL
+        }
+    }
+    
+    mutating func setValue(_ value: String?, for field: ProxyConfigField) {
+        switch field {
+        case .port: port = value
+        case .host: host = value
+        case .forceModelPrefix: forceModelPrefix = value
+        case .strategy: strategy = value
+        case .loggingToFile: loggingToFile = value
+        case .proxyURL: proxyURL = value
+        }
+    }
+}
+
+struct ConfigFieldDifference: Identifiable, Sendable {
+    let id = UUID()
+    let field: ProxyConfigField
+    let appValue: String?       // nil = unknown (e.g. proxy not running for API-only fields)
+    let configValue: String?    // nil = field not found in config
+    
+    var isAppValueUnknown: Bool {
+        appValue == nil
+    }
+    
+    var appDisplayValue: String {
+        if let value = appValue {
+            return value.isEmpty ? "(\("common.empty".localized()))" : value
+        }
+        return "(\("configSync.unknown".localized()))"
+    }
+    
+    var configDisplayValue: String {
+        if let value = configValue {
+            return value.isEmpty ? "(\("common.empty".localized()))" : value
+        }
+        return "(\("configSync.notSet".localized()))"
+    }
+}

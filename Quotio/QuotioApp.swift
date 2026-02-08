@@ -634,14 +634,18 @@ struct ContentView: View {
                 onSyncFromConfig: {
                     Task {
                         let configPath = CLIProxyManager.shared.effectiveConfigPath
-                        try? await CustomProviderService.shared.syncFromConfig(path: configPath)
+                        try? await CustomProviderService.shared.syncFromConfig(path: configPath, includeFields: true, apiClient: viewModel.apiClient)
                         viewModel.configDifference = nil
                     }
                 },
                 onSyncFromCache: {
                     Task {
+                        let configPath = CLIProxyManager.shared.effectiveConfigPath
                         if let client = viewModel.apiClient {
-                            try? await CustomProviderService.shared.syncToConfig(apiClient: client)
+                            try? await CustomProviderService.shared.syncToConfig(apiClient: client, includeFields: true)
+                        } else {
+                            // Fallback to direct file write when proxy is not running
+                            try? CustomProviderService.shared.syncToConfigFile(configPath: configPath, includeFields: true)
                         }
                         viewModel.configDifference = nil
                     }

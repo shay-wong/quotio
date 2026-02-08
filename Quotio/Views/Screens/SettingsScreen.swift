@@ -973,7 +973,7 @@ struct ConfigSyncSettingsSection: View {
                 onSyncFromConfig: {
                     Task {
                         let configPath = customConfigPath.isEmpty ? CLIProxyManager.shared.configPath : customConfigPath
-                        try? await customProviderService.syncFromConfig(path: configPath)
+                        try? await customProviderService.syncFromConfig(path: configPath, includeFields: true, apiClient: viewModel.apiClient)
                         didConfirmSyncAction = true
                         configDifference = nil
 
@@ -989,9 +989,9 @@ struct ConfigSyncSettingsSection: View {
                     Task {
                         let configPath = customConfigPath.isEmpty ? CLIProxyManager.shared.configPath : customConfigPath
                         if viewModel.proxyManager.proxyStatus.running, let apiClient = viewModel.apiClient {
-                            try? await customProviderService.syncToConfig(apiClient: apiClient)
+                            try? await customProviderService.syncToConfig(apiClient: apiClient, includeFields: true)
                         } else {
-                            try? customProviderService.syncToConfigFile(configPath: configPath)
+                            try? customProviderService.syncToConfigFile(configPath: configPath, includeFields: true)
                         }
                         didConfirmSyncAction = true
                         configDifference = nil
@@ -1026,7 +1026,14 @@ struct ConfigSyncSettingsSection: View {
             let configPath = customConfigPath.isEmpty ? CLIProxyManager.shared.configPath : customConfigPath
 
             do {
-                let difference = try await customProviderService.compareWithConfig(path: configPath)
+                var difference = try await customProviderService.compareWithConfig(path: configPath)
+                
+                // Also compare scalar config fields
+                let snapshotService = ProxyConfigSnapshotService.shared
+                let yaml = try String(contentsOfFile: configPath, encoding: .utf8)
+                let configSnapshot = snapshotService.snapshotFromYAML(yaml)
+                let appSnapshot = await snapshotService.snapshotFromApp(apiClient: viewModel.apiClient)
+                difference.fieldDifferences = snapshotService.diff(app: appSnapshot, config: configSnapshot)
 
                 if !difference.hasDifferences {
                     if customConfigPath != previousConfigPath {

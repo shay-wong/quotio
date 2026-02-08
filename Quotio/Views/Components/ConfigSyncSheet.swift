@@ -56,6 +56,15 @@ struct ConfigSyncSheet: View {
                             differences: difference.different
                         )
                     }
+                    
+                    if !difference.fieldDifferences.isEmpty {
+                        fieldDifferenceSectionView(
+                            title: "configSync.sheet.fieldDifferences".localized(),
+                            icon: "slider.horizontal.3",
+                            color: .purple,
+                            fields: difference.fieldDifferences
+                        )
+                    }
                 }
                 .padding(24)
             }
@@ -196,6 +205,60 @@ struct ConfigSyncSheet: View {
         )
     }
     
+    private func fieldDifferenceSectionView(title: String, icon: String, color: Color, fields: [ConfigFieldDifference]) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label(title, systemImage: icon)
+                .font(.headline)
+                .foregroundStyle(color)
+            
+            VStack(spacing: 8) {
+                ForEach(fields) { field in
+                    fieldDifferenceRow(field)
+                }
+            }
+        }
+        .padding(16)
+        .background(color.opacity(0.05))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(color.opacity(0.2), lineWidth: 1)
+        )
+    }
+    
+    private func fieldDifferenceRow(_ field: ConfigFieldDifference) -> some View {
+        HStack(spacing: 0) {
+            Text(field.field.displayName)
+                .font(.system(.body, weight: .medium))
+                .frame(width: 120, alignment: .leading)
+            
+            Spacer()
+            
+            VStack(alignment: .trailing, spacing: 2) {
+                fieldValueLabel(value: field.appValue, icon: "internaldrive", color: .orange)
+                fieldValueLabel(value: field.configValue, icon: "doc.text", color: .blue)
+            }
+        }
+        .padding(12)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(Color.primary.opacity(0.05), lineWidth: 1)
+        )
+    }
+    
+    private func fieldValueLabel(value: String?, icon: String, color: Color) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon)
+                .font(.caption2)
+                .foregroundStyle(color)
+            Text(value ?? "configSync.sheet.unknown".localized())
+                .font(.system(.caption, design: .monospaced))
+                .foregroundStyle(value != nil ? .primary : .secondary)
+        }
+    }
+    
     private var footerView: some View {
         HStack(spacing: 12) {
             Button {
@@ -233,6 +296,10 @@ struct ConfigSyncSheet: View {
             different: [
                 (config: CustomProvider(name: "Modified Provider", type: .openaiCompatibility),
                  cache: CustomProvider(name: "Modified Provider", type: .openaiCompatibility))
+            ],
+            fieldDifferences: [
+                ConfigFieldDifference(field: .port, appValue: "8080", configValue: "9090"),
+                ConfigFieldDifference(field: .strategy, appValue: nil, configValue: "priority")
             ]
         ),
         onSyncFromConfig: {},
