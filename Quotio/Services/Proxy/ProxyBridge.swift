@@ -544,13 +544,13 @@ final class ProxyBridge {
             return .empty
         }
 
-        let entries = virtualModel.sortedEntries
+        let entries = virtualModel.enabledSortedEntries
         guard !entries.isEmpty else {
-            Log.proxy("createFallbackContext: virtual model '\(model)' has no entries")
+            Log.proxy("createFallbackContext: virtual model '\(model)' has no enabled entries")
             return .empty
         }
 
-        Log.proxy("createFallbackContext: virtual model '\(model)' has \(entries.count) fallback entries")
+        Log.proxy("createFallbackContext: virtual model '\(model)' has \(entries.count) enabled entries (of \(virtualModel.fallbackEntries.count) total)")
         for (index, entry) in entries.enumerated() {
             Log.proxy("createFallbackContext:   [\(index)] provider=\(entry.provider.rawValue) modelId=\(entry.modelId)")
         }

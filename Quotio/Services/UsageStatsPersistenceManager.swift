@@ -283,14 +283,30 @@ final class UsageStatsPersistenceManager {
     
     // MARK: - Lifecycle
     
-    /// Called when proxy starts (not attach). Imports data and starts timer only if import succeeds.
+    /// Called when proxy starts (not attach). Imports data with retry and starts timer only if import succeeds.
+    /// Uses exponential backoff because CLIProxyAPI backend may not be fully initialized yet.
     func onProxyStart() async {
-        let importSuccess = await importFromFile()
-        if importSuccess {
-            startTimer()
-        } else {
-            print("[UsageStatsPersistenceManager] Import failed, timer not started to protect existing data")
+        let maxAttempts = 5
+        var attempt = 0
+        var delayMs: UInt64 = 200  // Start with 200ms
+        
+        while attempt < maxAttempts {
+            attempt += 1
+            let success = await importFromFile()
+            
+            if success {
+                startTimer()
+                return
+            }
+            
+            if attempt < maxAttempts {
+                print("[UsageStatsPersistenceManager] Import attempt \(attempt)/\(maxAttempts) failed, retrying in \(delayMs)ms...")
+                try? await Task.sleep(nanoseconds: delayMs * 1_000_000)
+                delayMs = min(delayMs * 2, 2000)  // Cap at 2 seconds
+            }
         }
+        
+        print("[UsageStatsPersistenceManager] Import failed after \(maxAttempts) attempts, timer not started to protect existing data")
     }
     
     /// Called when proxy stops. Exports data and stops timer.

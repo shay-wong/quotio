@@ -117,9 +117,14 @@ struct VirtualModel: Codable, Identifiable, Hashable, Sendable {
         self.isEnabled = isEnabled
     }
 
-    /// Get entries sorted by priority
+    /// Get entries sorted by priority (includes disabled entries - for UI/management)
     var sortedEntries: [FallbackEntry] {
         fallbackEntries.sorted { $0.priority < $1.priority }
+    }
+
+    /// Get enabled entries sorted by priority (for routing - excludes disabled entries)
+    var enabledSortedEntries: [FallbackEntry] {
+        fallbackEntries.filter { $0.isEnabled }.sorted { $0.priority < $1.priority }
     }
 
     /// Check if any entry is enabled
