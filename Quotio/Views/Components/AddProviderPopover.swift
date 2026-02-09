@@ -47,7 +47,7 @@ struct AddProviderPopover: View {
             }
 
             Divider()
-            
+
             // Scan for IDEs option
             Button {
                 onScanIDEs()

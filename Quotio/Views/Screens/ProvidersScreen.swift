@@ -28,6 +28,7 @@ struct ProvidersScreen: View {
     @State private var configDifference: CustomProviderService.ConfigDifference?
     @State private var showSyncError = false
     @State private var syncErrorMessage = ""
+    @State private var showAntigravityImportSheet = false
     @AppStorage("configSyncMode") private var configSyncMode: String = ConfigSyncMode.askBeforeSync.rawValue
 
     private let modeManager = OperatingModeManager.shared
@@ -252,6 +253,12 @@ struct ProvidersScreen: View {
                     switchingAccount = nil
                 }
             )
+            .environment(viewModel)
+        }
+        .sheet(isPresented: $showAntigravityImportSheet) {
+            AntigravityImportSheet(onDismiss: {
+                showAntigravityImportSheet = false
+            })
             .environment(viewModel)
         }
         .alert("providers.syncError.title".localized(), isPresented: $showSyncError) {
@@ -832,6 +839,7 @@ struct OAuthSheet: View {
     
     @State private var hasStartedAuth = false
     @State private var selectedKiroMethod: AuthCommand = .kiroImport
+    @State private var showAntigravityImport = false
     
     private var isPolling: Bool {
         viewModel.oauthState?.status == .polling || viewModel.oauthState?.status == .waiting
@@ -930,6 +938,19 @@ struct OAuthSheet: View {
                     .tint(provider.color)
                     .disabled(isPolling)
                 }
+                
+            }
+            
+            // Import Token button for Antigravity - below main buttons
+            if provider == .antigravity && !isPolling && !isSuccess && !isError {
+                Button {
+                    showAntigravityImport = true
+                } label: {
+                    Label("antigravity.importTokens".localized(), systemImage: "arrow.down.doc")
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .font(.callout)
             }
         }
         .padding(40)
@@ -944,6 +965,12 @@ struct OAuthSheet: View {
                     onDismiss()
                 }
             }
+        }
+        .sheet(isPresented: $showAntigravityImport) {
+            AntigravityImportSheet(onDismiss: {
+                showAntigravityImport = false
+            })
+            .environment(viewModel)
         }
     }
 }
