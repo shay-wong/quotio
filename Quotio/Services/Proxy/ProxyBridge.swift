@@ -597,7 +597,7 @@ final class ProxyBridge {
 
         json["model"] = newModel
 
-        guard let newData = try? JSONSerialization.data(withJSONObject: json, options: [.sortedKeys]),
+        guard let newData = try? JSONSerialization.data(withJSONObject: json, options: []),
               let newBody = String(data: newData, encoding: .utf8) else {
             return body
         }
@@ -640,7 +640,7 @@ final class ProxyBridge {
         json["messages"] = messages
         json["model"] = targetModelId
 
-        guard let newData = try? JSONSerialization.data(withJSONObject: json, options: [.sortedKeys]),
+        guard let newData = try? JSONSerialization.data(withJSONObject: json, options: []),
               let newBody = String(data: newData, encoding: .utf8) else {
             return body
         }
@@ -718,7 +718,7 @@ final class ProxyBridge {
 
         guard modified else { return body }
 
-        guard let newData = try? JSONSerialization.data(withJSONObject: json, options: [.sortedKeys]),
+        guard let newData = try? JSONSerialization.data(withJSONObject: json, options: []),
               let newBody = String(data: newData, encoding: .utf8) else {
             return body
         }
@@ -949,7 +949,7 @@ final class ProxyBridge {
         guard modified else { return body }
         json["content"] = content
 
-        guard let transformedData = try? JSONSerialization.data(withJSONObject: json, options: [.sortedKeys]) else {
+        guard let transformedData = try? JSONSerialization.data(withJSONObject: json, options: []) else {
             return body
         }
         return transformedData
@@ -1019,7 +1019,7 @@ final class ProxyBridge {
         contentBlock["name"] = newName
         json["content_block"] = contentBlock
 
-        guard let transformedData = try? JSONSerialization.data(withJSONObject: json, options: [.sortedKeys]),
+        guard let transformedData = try? JSONSerialization.data(withJSONObject: json, options: []),
               let transformedJSON = String(data: transformedData, encoding: .utf8) else {
             return line
         }
