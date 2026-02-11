@@ -30,8 +30,8 @@ struct ProvidersScreen: View {
     @State private var syncErrorMessage = ""
     @State private var showAntigravityImportSheet = false
     @AppStorage("configSyncMode") private var configSyncMode: String = ConfigSyncMode.askBeforeSync.rawValue
+    @State private var modeManager = OperatingModeManager.shared
 
-    private let modeManager = OperatingModeManager.shared
     private let customProviderService = CustomProviderService.shared
     private let warpService = WarpService.shared
     

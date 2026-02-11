@@ -108,6 +108,7 @@ final class QuotaViewModel {
     
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private var warmupTask: Task<Void, Never>?
+    @ObservationIgnored private var isStartingProxyFlow = false
     @ObservationIgnored private var lastLogTimestamp: Int?
     @ObservationIgnored private var isWarmupRunning = false
     @ObservationIgnored private var warmupRunningAccounts: Set<WarmupAccountKey> = []
@@ -518,18 +519,14 @@ final class QuotaViewModel {
         // Only use CLI fetcher if proxy is not available or in quota-only mode
         // The openAIFetcher handles Codex via proxy auth files
         guard modeManager.isMonitorMode else { return }
-        
+
+        // Skip if OpenAI fetcher already populated codex quotas (avoids duplicate entries
+        // since OpenAIQuotaFetcher keys by filename while CodexCLIFetcher keys by JWT email)
+        if let existing = providerQuotas[.codex], !existing.isEmpty { return }
+
         let quotas = await codexCLIFetcher.fetchAsProviderQuota()
         if !quotas.isEmpty {
-            // Merge with existing codex quotas (from proxy if any)
-            if var existing = providerQuotas[.codex] {
-                for (email, quota) in quotas {
-                    existing[email] = quota
-                }
-                providerQuotas[.codex] = existing
-            } else {
-                providerQuotas[.codex] = quotas
-            }
+            providerQuotas[.codex] = quotas
         }
     }
     
@@ -1041,9 +1038,15 @@ final class QuotaViewModel {
     var readyAccounts: Int { authFiles.filter { $0.isReady }.count }
     
     func startProxy() async {
+        guard !isStartingProxyFlow else { return }
+        isStartingProxyFlow = true
         isStartingProxy = true
-        defer { isStartingProxy = false }
-        
+
+        defer {
+            isStartingProxyFlow = false
+            isStartingProxy = false
+        }
+
         do {
             // Wire up ProxyBridge callback to RequestTracker before starting
             proxyManager.proxyBridge.onRequestCompleted = { [weak self] metadata in
@@ -1315,18 +1318,23 @@ final class QuotaViewModel {
         isLoadingQuotas = true
         lastQuotaRefresh = Date()
 
-        // Note: Cursor and Trae removed from auto-refresh (issue #29)
-        // User must use "Scan for IDEs" to detect these
-        async let antigravity: () = refreshAntigravityQuotasInternal()
-        async let openai: () = refreshOpenAIQuotasInternal()
-        async let copilot: () = refreshCopilotQuotasInternal()
-        async let claudeCode: () = refreshClaudeCodeQuotasInternal()
-        async let glm: () = refreshGlmQuotasInternal()
-        async let warp: () = refreshWarpQuotasInternal()
-        async let kiro: () = refreshKiroQuotasInternal()
+        // In remote mode, skip local filesystem fetchers — only show data from the remote proxy
+        // (auth files, usage stats, API keys are already fetched by refreshData())
+        if !modeManager.isRemoteProxyMode {
+            // Note: Cursor and Trae removed from auto-refresh (issue #29)
+            // User must use "Scan for IDEs" to detect these
+            async let antigravity: () = refreshAntigravityQuotasInternal()
+            async let openai: () = refreshOpenAIQuotasInternal()
+            async let copilot: () = refreshCopilotQuotasInternal()
+            async let claudeCode: () = refreshClaudeCodeQuotasInternal()
+            async let glm: () = refreshGlmQuotasInternal()
+            async let warp: () = refreshWarpQuotasInternal()
+            async let kiro: () = refreshKiroQuotasInternal()
 
-        _ = await (antigravity, openai, copilot, claudeCode, glm, warp, kiro)
-        
+            _ = await (antigravity, openai, copilot, claudeCode, glm, warp, kiro)
+        }
+
+
         checkQuotaNotifications()
         autoSelectMenuBarItems()
 
@@ -1337,10 +1345,13 @@ final class QuotaViewModel {
     /// Unified quota refresh - works in both Full Mode and Quota-Only Mode
     /// In Full Mode: uses direct fetchers (works without proxy)
     /// In Quota-Only Mode: uses direct fetchers + CLI fetchers
+    /// In Remote Mode: skips local fetchers (data comes from remote proxy)
     /// Note: Cursor and Trae require explicit user scan (issue #29)
     func refreshQuotasUnified() async {
         guard !isLoadingQuotas else { return }
-        
+        guard !modeManager.isRemoteProxyMode else { return }
+
+
         isLoadingQuotas = true
         lastQuotaRefreshTime = Date()
         lastQuotaRefresh = Date()
@@ -1414,11 +1425,9 @@ final class QuotaViewModel {
     /// Switch Antigravity account in the IDE
     func switchAntigravityAccount(email: String) async {
         await antigravitySwitcher.executeSwitchForEmail(email)
-        
+
         // Refresh to update active account
         if case .success = antigravitySwitcher.switchState {
-            // Refresh quotas but don't re-detect active account
-            // (already set in executeSwitchForEmail)
             await refreshAntigravityQuotasWithoutDetect()
         }
     }

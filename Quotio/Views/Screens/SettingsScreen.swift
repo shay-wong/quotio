@@ -9,7 +9,7 @@ import UniformTypeIdentifiers
 
 struct SettingsScreen: View {
     @Environment(QuotaViewModel.self) private var viewModel
-    private let modeManager = OperatingModeManager.shared
+    @State private var modeManager = OperatingModeManager.shared
     private let launchManager = LaunchAtLoginManager.shared
 
     // Config Sync Settings
@@ -112,6 +112,9 @@ struct SettingsScreen: View {
         })
         .formStyle(.grouped)
         .navigationTitle("nav.settings".localized())
+        .onAppear {
+            NSLog("[SettingsScreen] View appeared - mode: \(modeManager.currentMode.rawValue), proxy running: \(viewModel.proxyManager.proxyStatus.running)")
+        }
     }
 }
 
@@ -119,7 +122,7 @@ struct SettingsScreen: View {
 
 struct OperatingModeSection: View {
     @Environment(QuotaViewModel.self) private var viewModel
-    private let modeManager = OperatingModeManager.shared
+    @State private var modeManager = OperatingModeManager.shared
     @State private var showModeChangeConfirmation = false
     @State private var pendingMode: OperatingMode?
     @State private var showRemoteConfigSheet = false
@@ -222,9 +225,8 @@ struct RemoteServerSection: View {
     @Environment(QuotaViewModel.self) private var viewModel
     @State private var showRemoteConfigSheet = false
     @State private var isReconnecting = false
-    
-    private var modeManager: OperatingModeManager { OperatingModeManager.shared }
-    
+    @State private var modeManager = OperatingModeManager.shared
+
     var body: some View {
         Section {
             // Remote configuration row
@@ -754,6 +756,7 @@ struct LocalProxyServerSection: View {
     @AppStorage("autoStartTunnel") private var autoStartTunnel = false
     @AppStorage("allowNetworkAccess") private var allowNetworkAccess = false
     @State private var portText: String = ""
+    @State private var isLoadingConfig = false  // Prevents onChange from firing during initial load
     
     var body: some View {
         Section {
@@ -764,6 +767,7 @@ struct LocalProxyServerSection: View {
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 100)
                     .onChange(of: portText) { _, newValue in
+                        guard !isLoadingConfig else { return }
                         if let port = UInt16(newValue), port > 0 {
                             viewModel.proxyManager.port = port
                         }
@@ -794,6 +798,7 @@ struct LocalProxyServerSection: View {
                 
             NetworkAccessSection(allowNetworkAccess: $allowNetworkAccess)
                 .onChange(of: allowNetworkAccess) { _, newValue in
+                    guard !isLoadingConfig else { return }
                     viewModel.proxyManager.allowNetworkAccess = newValue
                 }
                 
@@ -804,7 +809,12 @@ struct LocalProxyServerSection: View {
                 .font(.caption)
         }
         .onAppear {
+            isLoadingConfig = true
             portText = String(viewModel.proxyManager.port)
+            // Delay clearing the flag to allow onChange to be suppressed
+            DispatchQueue.main.async {
+                isLoadingConfig = false
+            }
         }
     }
 }
