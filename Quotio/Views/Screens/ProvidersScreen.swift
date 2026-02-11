@@ -136,8 +136,8 @@ struct ProvidersScreen: View {
             // Section 1: Your Accounts (grouped by provider)
             accountsSection
             
-            // Section 2: Custom Providers (Local Proxy Mode only)
-            if modeManager.isLocalProxyMode {
+            // Section 2: Custom Providers (available in Local & Remote Proxy modes)
+            if modeManager.isProxyMode {
                 customProvidersSection
             }
         }
@@ -516,7 +516,7 @@ struct ProvidersScreen: View {
     }
     
     private func checkConfigSync() async {
-        guard modeManager.isLocalProxyMode else { return }
+        guard modeManager.isProxyMode else { return }
         
         let configPath = CLIProxyManager.shared.effectiveConfigPath
         
